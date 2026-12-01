@@ -28,6 +28,22 @@ PUBLIC_EVENT_FIELDS = [
 	"approval_status",
 ]
 
+PUBLIC_EVENT_CARD_FIELDS = [
+	"name",
+	"unique_id",
+	"title",
+	"description",
+	"start_date_time",
+	"end_date_time",
+	"city",
+	"venue_details",
+	"mode",
+	"cover_image",
+	"image",
+	"type",
+	"approval_status",
+]
+
 EVENT_DOCTYPE = "Adda Event"
 EVENT_REQUEST_DOCTYPE = "Adda Event Request"
 EVENT_RECAP_DOCTYPE = "Event Recap"
@@ -372,7 +388,7 @@ def _is_event_upcoming(event: Dict[str, Any], now_dt=None) -> bool:
 	return not _is_event_past(event, now_dt)
 
 
-def _get_published_event_recaps(event_names: List[str]) -> Dict[str, Dict[str, Any]]:
+def _get_published_event_recaps(event_names: List[str], include_gallery: bool = True) -> Dict[str, Dict[str, Any]]:
 	"""Return published recap payloads keyed by event name."""
 	if not event_names:
 		return {}
@@ -384,7 +400,11 @@ def _get_published_event_recaps(event_names: List[str]) -> Dict[str, Dict[str, A
 		recaps = frappe.get_all(
 			EVENT_RECAP_DOCTYPE,
 			filters={"event": ["in", event_names], "status": "Published"},
-			fields=["name", "event", "title", "summary", "key_outcomes", "attendees", "facilitator", "modified"],
+			fields=(
+				["name", "event"]
+				if not include_gallery
+				else ["name", "event", "title", "summary", "key_outcomes", "attendees", "facilitator", "modified"]
+			),
 			order_by="modified desc",
 		)
 		if not recaps:
@@ -392,7 +412,7 @@ def _get_published_event_recaps(event_names: List[str]) -> Dict[str, Dict[str, A
 
 		recap_names = [recap.get("name") for recap in recaps if recap.get("name")]
 		photos_by_recap: Dict[str, List[Dict[str, Any]]] = {name: [] for name in recap_names}
-		if recap_names and frappe.db.table_exists(EVENT_RECAP_PHOTO_DOCTYPE):
+		if include_gallery and recap_names and frappe.db.table_exists(EVENT_RECAP_PHOTO_DOCTYPE):
 			photos = frappe.get_all(
 				EVENT_RECAP_PHOTO_DOCTYPE,
 				filters={
@@ -419,14 +439,19 @@ def _get_published_event_recaps(event_names: List[str]) -> Dict[str, Dict[str, A
 			event_name = recap.get("event")
 			if not event_name or event_name in by_event:
 				continue
-			by_event[event_name] = {
-				"title": recap.get("title"),
-				"summary": recap.get("summary"),
-				"key_outcomes": recap.get("key_outcomes"),
-				"attendees": recap.get("attendees"),
-				"facilitator": recap.get("facilitator"),
-				"gallery": photos_by_recap.get(recap.get("name"), []),
-			}
+			if include_gallery:
+				by_event[event_name] = {
+					"name": recap.get("name"),
+					"title": recap.get("title"),
+					"summary": recap.get("summary"),
+					"key_outcomes": recap.get("key_outcomes"),
+					"attendees": recap.get("attendees"),
+					"facilitator": recap.get("facilitator"),
+					"gallery": photos_by_recap.get(recap.get("name"), []),
+				}
+			else:
+				# Card consumers need availability and the recap ID only.
+				by_event[event_name] = {"name": recap.get("name")}
 		return by_event
 	except Exception:
 		return {}
@@ -778,6 +803,8 @@ def get_adda_events(
 	include_pending: Union[bool, int, str] = False,
 	approval_status: Optional[str] = None,
 	status: Optional[str] = None,
+	include_recap_gallery: Union[bool, int, str] = True,
+	card_only: Union[bool, int, str] = False,
 ) -> Dict[str, Any]:
 	"""
 	Retrieve approved Adda events across all supported cities or for a specified city,
@@ -956,7 +983,6 @@ def get_adda_events(
 	else:
 		now = now_datetime()
 		if time_scope_clean == "past":
-			filters["start_date_time"] = ["<", now]
 			order_by = "start_date_time desc"
 		elif time_scope_clean == "upcoming":
 			filters["start_date_time"] = [">=", now]
@@ -967,9 +993,16 @@ def get_adda_events(
 	# Target DocType: Adda Event
 	target_doctype = EVENT_DOCTYPE
 
+	# Explicit date ranges constrain the event start date; past scope additionally
+	# requires the event to have ended. Keep that criterion in SQL before paging.
+	if time_scope_clean == "past":
+		filters["end_date_time"] = ["<", now_datetime()]
+		order_by = "start_date_time desc"
+
 	total_count = frappe.db.count(target_doctype, filters=filters) if frappe.db.table_exists(target_doctype) else 0
 
-	query_fields = list(PUBLIC_EVENT_FIELDS)
+	card_only_flag = card_only is True or str(card_only).strip().lower() in ("1", "true", "yes")
+	query_fields = list(PUBLIC_EVENT_CARD_FIELDS if card_only_flag else PUBLIC_EVENT_FIELDS)
 	if "type" not in query_fields:
 		query_fields.append("type")
 	if "approval_status" not in query_fields:
@@ -986,15 +1019,15 @@ def get_adda_events(
 			order_by=order_by,
 		)
 
-	recaps_by_event = _get_published_event_recaps([ev.get("name") for ev in events if ev.get("name")])
+	include_gallery_flag = str(include_recap_gallery).strip().lower() not in ("0", "false", "no")
+	recaps_by_event = _get_published_event_recaps(
+		[ev.get("name") for ev in events if ev.get("name")], include_gallery=include_gallery_flag
+	)
 	formatted_events = []
 	for event in events:
 		event["recap"] = recaps_by_event.get(event.get("name"))
 		formatted = _format_event_payload(event)
-		if time_scope_clean == "past":
-			if not formatted.get("is_past"):
-				continue
-		elif time_scope_clean == "upcoming" and not (clean_start_date or clean_end_date):
+		if time_scope_clean == "upcoming" and not (clean_start_date or clean_end_date):
 			if formatted.get("is_past"):
 				continue
 		formatted_events.append(formatted)

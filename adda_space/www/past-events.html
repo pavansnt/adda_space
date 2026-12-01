@@ -1,0 +1,164 @@
+{% extends "templates/layouts/adda_base.html" %}
+
+{% block title %}Past Events — Adda Space{% endblock %}
+
+{% block adda_content %}
+<section class="adda-section adda-past-events-page" id="past-events-page">
+  <div class="adda-container">
+    <header class="adda-past-events-heading">
+      <span class="adda-pill-badge adda-pill-teal">Community Archive</span>
+      <h1 class="adda-section-heading">Past Events</h1>
+      <p class="adda-section-sub">Explore the events, activities and memories from our community.</p>
+    </header>
+
+    <div class="adda-events-grid adda-past-events-loading" id="past-events-loading" aria-busy="true" aria-label="Loading past events">
+      {% for i in range(6) %}
+      <article class="adda-card">
+        <div class="adda-card-media adda-skeleton adda-skeleton-media"></div>
+        <div class="adda-card-body">
+          <div class="adda-skeleton adda-skeleton-text" style="width: 35%; margin-bottom: 0.75rem;"></div>
+          <div class="adda-skeleton adda-skeleton-title" style="margin-bottom: 0.75rem;"></div>
+          <div class="adda-skeleton adda-skeleton-text" style="width: 55%;"></div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+
+    <div id="past-events-months"></div>
+
+    <div id="past-events-empty" class="adda-state-box" style="display: none;">
+      <div class="adda-state-icon" aria-hidden="true">&bull;</div>
+      <h2 class="adda-state-title">No Past Events Yet</h2>
+      <p class="adda-state-desc">Completed community events will appear here.</p>
+    </div>
+
+    <div id="past-events-error" class="adda-state-box adda-state-error" style="display: none;">
+      <div class="adda-state-icon" aria-hidden="true">!</div>
+      <h2 class="adda-state-title">Unable to Load Past Events</h2>
+      <p class="adda-state-desc" id="past-events-error-message">Please try again.</p>
+    </div>
+
+    <div class="adda-past-events-more-wrap">
+      <button type="button" id="past-events-load-more" class="adda-btn adda-btn-secondary" style="display: none;">
+        Load More Events
+      </button>
+      <span id="past-events-loading-more" role="status" aria-live="polite" style="display: none;">Loading more events…</span>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block script %}
+<script src="/assets/adda_space/js/event_cards.js"></script>
+<script>
+(function() {
+  'use strict';
+
+  var pageLength = 12;
+  var nextStart = 0;
+  var hasMore = true;
+  var loading = false;
+  var seenEvents = Object.create(null);
+  var monthSections = Object.create(null);
+  var loadingEl = document.getElementById('past-events-loading');
+  var monthsEl = document.getElementById('past-events-months');
+  var emptyEl = document.getElementById('past-events-empty');
+  var errorEl = document.getElementById('past-events-error');
+  var errorMessageEl = document.getElementById('past-events-error-message');
+  var loadMoreBtn = document.getElementById('past-events-load-more');
+  var loadingMoreEl = document.getElementById('past-events-loading-more');
+
+  function getMonthParts(event) {
+    var raw = String(event.start_date_time || '').trim().replace('T', ' ');
+    var match = raw.match(/^(\d{4})-(\d{2})/);
+    if (!match) return null;
+    var year = parseInt(match[1], 10);
+    var month = parseInt(match[2], 10);
+    if (!year || month < 1 || month > 12) return null;
+    var label = new Date(year, month - 1, 1).toLocaleDateString('en-IN', {
+      month: 'long', year: 'numeric'
+    });
+    return { key: match[1] + '-' + match[2], label: label };
+  }
+
+  function getMonthGrid(month) {
+    if (monthSections[month.key]) return monthSections[month.key];
+    var section = document.createElement('section');
+    section.className = 'adda-past-month';
+    section.setAttribute('aria-label', month.label + ' past events');
+    section.innerHTML = '<header class="adda-past-month-heading"><h2>' + month.label + '</h2></header><div class="adda-events-grid adda-past-month-grid"></div>';
+    monthsEl.appendChild(section);
+    monthSections[month.key] = section.querySelector('.adda-past-month-grid');
+    return monthSections[month.key];
+  }
+
+  function appendEvents(events) {
+    events.forEach(function(event) {
+      var eventKey = event.name || event.unique_id;
+      if (!eventKey || seenEvents[eventKey]) return;
+      var month = getMonthParts(event);
+      if (!month) return;
+      seenEvents[eventKey] = true;
+      var grid = getMonthGrid(month);
+      grid.insertAdjacentHTML('beforeend', window.AddaSpaceEventCards.render(
+        event, event.recap ? 'View Recap' : 'View Event', true
+      ));
+    });
+  }
+
+  function loadPage() {
+    if (loading || !hasMore) return;
+    loading = true;
+    loadMoreBtn.style.display = 'none';
+    loadingMoreEl.style.display = nextStart === 0 ? 'none' : 'inline';
+    if (nextStart === 0) loadingEl.style.display = 'grid';
+
+    var url = new URL('/api/method/adda_space.api.events.get_adda_events', window.location.origin);
+    url.searchParams.set('time_scope', 'past');
+    url.searchParams.set('event_type', 'all');
+    url.searchParams.set('card_only', '1');
+    url.searchParams.set('include_recap_gallery', '0');
+    url.searchParams.set('start', String(nextStart));
+    url.searchParams.set('page_length', String(pageLength));
+
+    fetch(url.toString(), { headers: { 'Accept': 'application/json' } })
+      .then(function(res) {
+        if (!res.ok) throw new Error('Server returned status ' + res.status);
+        return res.json();
+      })
+      .then(function(data) {
+        var payload = data.message || data;
+        if (!payload.success) throw new Error(payload.error || 'Unable to load past events.');
+        var events = Array.isArray(payload.events) ? payload.events : [];
+        appendEvents(events);
+        var pagination = payload.pagination || {};
+        nextStart = Number(pagination.start || 0) + events.length;
+        hasMore = Boolean(pagination.has_next);
+        if (nextStart === 0) nextStart = events.length;
+        loadingEl.style.display = 'none';
+        emptyEl.style.display = Object.keys(seenEvents).length ? 'none' : 'block';
+        errorEl.style.display = 'none';
+        loadMoreBtn.style.display = hasMore ? 'inline-flex' : 'none';
+      })
+      .catch(function(err) {
+        if (nextStart === 0) {
+          loadingEl.style.display = 'none';
+          errorEl.style.display = 'block';
+          errorMessageEl.textContent = err.message || 'Please try again.';
+        } else {
+          errorMessageEl.textContent = err.message || 'Please try again.';
+          errorEl.style.display = 'block';
+          loadMoreBtn.style.display = 'inline-flex';
+        }
+      })
+      .then(function() {
+        loadingMoreEl.style.display = 'none';
+        loading = false;
+      });
+  }
+
+  loadMoreBtn.addEventListener('click', loadPage);
+  loadPage();
+})();
+</script>
+{% endblock %}

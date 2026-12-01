@@ -1120,10 +1120,86 @@ p.lead {
   position: relative;
 }
 
+/* Recent events stay in one horizontal row at every viewport width. */
+.adda-home-events-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2rem;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding: 0.25rem 0.25rem 0.75rem;
+  scroll-snap-type: x proximity;
+}
+
+.adda-home-events-row > .adda-card {
+  flex: 0 0 calc((100% - 4rem) / 3);
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
+.adda-past-events-heading {
+  margin-bottom: 2.5rem;
+}
+
+.adda-past-events-heading .adda-section-heading {
+  margin: 1rem 0 0.5rem;
+}
+
+.adda-past-month {
+  margin-bottom: 3rem;
+}
+
+.adda-past-month-heading {
+  border-bottom: 2px solid var(--adda-green-border);
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.75rem;
+}
+
+.adda-past-month-heading h2 {
+  color: var(--adda-navy);
+  font-family: var(--font-heading, "Plus Jakarta Sans", sans-serif);
+  font-size: clamp(1.35rem, 2.4vw, 1.8rem);
+  font-weight: 700;
+  margin: 0;
+}
+
+.adda-past-month-grid {
+  margin-top: 0;
+}
+
+.adda-past-events-more-wrap {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  justify-content: center;
+  margin-top: 1.5rem;
+  min-height: 2.75rem;
+}
+
+.adda-past-events-more-wrap [role="status"] {
+  color: var(--adda-text-muted);
+  font-size: 0.9rem;
+}
+
+@media (max-width: 900px) {
+  .adda-home-events-row > .adda-card {
+    flex-basis: calc((100% - 2rem) / 2);
+  }
+}
+
 @media (max-width: 640px) {
   .adda-events-grid {
     grid-template-columns: 1fr;
     gap: 1.5rem;
+  }
+
+  .adda-home-events-row {
+    gap: 1rem;
+  }
+
+  .adda-home-events-row > .adda-card {
+    flex-basis: min(85%, 320px);
   }
 }
 

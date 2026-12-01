@@ -133,6 +133,94 @@ class TestApiEvents(IntegrationTestCase):
 		self.assertIn(self.past_event.name, past_names)
 		self.assertNotIn(self.upcoming_event.name, past_names)
 
+	def test_past_event_pagination_and_lightweight_recap_payload(self):
+		now = now_datetime()
+		created_events = []
+		created_recaps = []
+		for index in range(6):
+			start_time = add_to_date(now, minutes=-(3 + index * 2))
+			end_time = add_to_date(start_time, minutes=1)
+			event = frappe.get_doc({
+				"doctype": "Adda Event",
+				"title": f"API Pagination Past {index}",
+				"type": "Adda",
+				"description": "Completed event for API pagination test.",
+				"start_date_time": start_time,
+				"end_date_time": end_time,
+				"city": "Bengaluru",
+				"cover_image": "/assets/adda_space/images/adda_space_logo.png",
+				"approval_status": "Approved",
+			}).insert(ignore_permissions=True)
+			created_events.append(event)
+
+		in_progress = frappe.get_doc({
+			"doctype": "Adda Event",
+			"title": "API Pagination Still In Progress",
+			"type": "Adda",
+			"description": "Must not be returned as a completed event.",
+			"start_date_time": add_to_date(now, minutes=-1),
+			"end_date_time": add_to_date(now, minutes=30),
+			"city": "Bengaluru",
+			"approval_status": "Approved",
+		}).insert(ignore_permissions=True)
+		created_events.append(in_progress)
+
+		try:
+			published = frappe.get_doc({
+				"doctype": "Event Recap",
+				"event": created_events[0].name,
+				"title": "Published pagination recap",
+				"status": "Published",
+				"summary": "A public recap summary.",
+				"gallery": [{"photo": "/assets/adda_space/images/adda_space_logo.png", "caption": "Gathering"}],
+			}).insert(ignore_permissions=True)
+			created_recaps.append(published)
+			draft = frappe.get_doc({
+				"doctype": "Event Recap",
+				"event": created_events[1].name,
+				"title": "Private draft recap",
+				"status": "Draft",
+			}).insert(ignore_permissions=True)
+			created_recaps.append(draft)
+
+			result = get_adda_events(
+				time_scope="past", event_type="all", city="Bengaluru", page_length=6,
+				include_recap_gallery=0, card_only=1,
+			)
+			self.assertTrue(result.get("success"))
+			result_events = result.get("events", [])
+			self.assertEqual(len(result_events), 6)
+			self.assertNotIn("room_name", result_events[0])
+			result_names = {event["name"] for event in result_events}
+			self.assertTrue({event.name for event in created_events[:6]}.issubset(result_names))
+			self.assertNotIn(in_progress.name, result_names)
+
+			published_payload = next(event["recap"] for event in result_events if event["name"] == created_events[0].name)
+			self.assertEqual(published_payload["name"], published.name)
+			self.assertNotIn("gallery", published_payload)
+			self.assertNotIn("summary", published_payload)
+			draft_event = next(event for event in result_events if event["name"] == created_events[1].name)
+			self.assertIsNone(draft_event["recap"])
+
+			legacy_result = get_adda_events(
+				time_scope="past", event_type="all", city="Bengaluru", page_length=6,
+			)
+			legacy_published = next(
+				event["recap"] for event in legacy_result["events"] if event["name"] == created_events[0].name
+			)
+			self.assertEqual(len(legacy_published["gallery"]), 1)
+
+			detail = get_adda_event_detail(created_events[0].name)
+			self.assertTrue(detail["success"])
+			self.assertEqual(len(detail["event"]["recap"]["gallery"]), 1)
+		finally:
+			for recap in created_recaps:
+				if frappe.db.exists("Event Recap", recap.name):
+					frappe.delete_doc("Event Recap", recap.name, force=True, ignore_permissions=True)
+			for event in created_events:
+				if frappe.db.exists("Adda Event", event.name):
+					frappe.delete_doc("Adda Event", event.name, force=True, ignore_permissions=True)
+
 	def test_get_adda_event_detail(self):
 		# Detail by document name
 		res = get_adda_event_detail(self.upcoming_event.name)
