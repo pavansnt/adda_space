@@ -6,3 +6,5 @@
 adda_space.patches.v1_0.migrate_to_independent_doctypes
 adda_space.patches.v1_0.setup_event_coordinator
 adda_space.patches.v1_0.setup_room_coordinator
+adda_space.patches.v1_0.setup_adda_space_contributors
+adda_space.patches.v1_0.update_contributor_logo_assets

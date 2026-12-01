@@ -79,6 +79,154 @@
   --shadow-hover: 0 10px 24px rgba(19, 37, 51, 0.10), 0 2px 6px rgba(19, 37, 51, 0.05);
 }
 
+/* Supporters and funders page */
+.adda-supporters-hero {
+  position: relative;
+  overflow: hidden;
+  color: #fff;
+  background: linear-gradient(112deg, #102d36 0%, #145345 58%, #167352 100%);
+}
+
+.adda-supporters-hero::after {
+  position: absolute;
+  right: -4%;
+  bottom: -3.5rem;
+  left: -4%;
+  height: 5rem;
+  border-radius: 50% 50% 0 0 / 45% 45% 0 0;
+  background: var(--adda-page-bg);
+  content: "";
+}
+
+.adda-supporters-hero-inner {
+  display: grid;
+  min-height: 340px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 0.82fr);
+  align-items: center;
+  gap: clamp(2rem, 6vw, 5rem);
+  padding-top: 3.5rem;
+  padding-bottom: 5rem;
+}
+
+.adda-supporters-hero-copy { max-width: 620px; }
+.adda-supporters-hero-eyebrow {
+  display: inline-block;
+  margin-bottom: 1rem;
+  color: #a9e5c2;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.adda-supporters-hero-copy h1 {
+  margin: 0 0 1rem;
+  color: #fff;
+  font-family: var(--font-headings);
+  font-size: clamp(2.2rem, 4.5vw, 3.75rem);
+  line-height: 1.1;
+}
+.adda-supporters-hero-copy p {
+  max-width: 520px;
+  margin: 0;
+  color: rgba(255,255,255,.86);
+  font-size: clamp(1rem, 1.6vw, 1.18rem);
+  line-height: 1.7;
+}
+.adda-supporters-hero-photo {
+  min-height: 225px;
+  border: 1px solid rgba(255,255,255,.28);
+  border-radius: 18px 70px 18px 18px;
+  background: linear-gradient(0deg, rgba(9,42,37,.12), rgba(9,42,37,.12)), url("/assets/adda_space/images/community_hero_background.png") center 42% / cover;
+  box-shadow: 0 18px 40px rgba(0,0,0,.2);
+}
+.adda-supporters-content { padding-top: 1.25rem; padding-bottom: 3.5rem; }
+.adda-contributor-section { margin: 0 0 clamp(2.75rem, 5vw, 4.5rem); }
+.adda-contributor-section-heading { margin-bottom: 1.4rem; }
+.adda-contributor-section-heading h2 {
+  margin: .65rem 0 0;
+  color: var(--adda-navy);
+  font-family: var(--font-headings);
+  font-size: clamp(1.65rem, 2.5vw, 2.2rem);
+}
+.adda-managing-org-card {
+  display: grid;
+  min-height: 270px;
+  grid-template-columns: 1.1fr .9fr;
+  overflow: hidden;
+  border: 1px solid var(--adda-border);
+  border-radius: var(--radius-lg);
+  background: var(--adda-surface);
+  box-shadow: var(--shadow-card);
+}
+.adda-managing-org-copy { align-self: center; padding: clamp(1.5rem, 4vw, 3rem); }
+.adda-managing-org-copy h3,
+.adda-contributor-card h3 {
+  margin: .55rem 0 .35rem;
+  color: var(--adda-navy);
+  font-family: var(--font-headings);
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+.adda-contributor-role {
+  display: inline-flex;
+  padding: .3rem .7rem;
+  border: 1px solid #a7e7c3;
+  border-radius: var(--radius-pill);
+  color: #087044;
+  background: #eaf9f0;
+  font-size: .74rem;
+  font-weight: 750;
+}
+.adda-contributor-image {
+  position: relative;
+  display: grid;
+  min-height: 145px;
+  place-items: center;
+  overflow: hidden;
+  color: #087044;
+  background: linear-gradient(135deg, #e7f5ec, #cfeee0);
+  font-family: var(--font-headings);
+  font-size: 2rem;
+  font-weight: 800;
+}
+.adda-contributor-image.is-image-missing::after {
+  color: #087044;
+  content: attr(data-initials);
+}
+.adda-contributor-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 1.3rem; background: transparent; }
+.adda-contributor-image--large { min-height: 270px; background: #fff; }
+.adda-contributor-image--large img { padding: clamp(1.5rem, 5vw, 4rem); }
+.adda-contributor-card--organisation .adda-contributor-image { background: transparent; }
+.adda-contributors-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 1.25rem;
+}
+.adda-contributor-card {
+  overflow: hidden;
+  border: 1px solid var(--adda-border);
+  border-radius: var(--radius-md);
+  background: var(--adda-surface);
+  box-shadow: var(--shadow-card);
+}
+.adda-contributor-card .adda-contributor-image { min-height: 180px; }
+.adda-contributor-card--individual .adda-contributor-image img { object-fit: cover; padding: 0; }
+.adda-contributor-card-copy { padding: 1.2rem 1.35rem 1.4rem; }
+.adda-contributor-location { margin: .2rem 0 .7rem; color: var(--adda-text-subtle); font-size: .87rem; }
+.adda-contributor-description { margin: .8rem 0 0; color: var(--adda-text-muted); line-height: 1.65; }
+.adda-contributor-links { display: flex; flex-wrap: wrap; gap: .65rem 1rem; margin-top: 1rem; }
+.adda-contributor-links a { color: var(--adda-green); font-size: .9rem; font-weight: 700; text-decoration: none; }
+.adda-contributor-links a:hover { color: var(--adda-green-hover); text-decoration: underline; }
+
+@media (max-width: 700px) {
+  .adda-supporters-hero-inner { min-height: auto; grid-template-columns: 1fr; gap: 1.5rem; padding-top: 2.4rem; padding-bottom: 5rem; }
+  .adda-supporters-hero-photo { min-height: 190px; border-top-right-radius: 48px; }
+  .adda-managing-org-card { grid-template-columns: 1fr; }
+  .adda-managing-org-card .adda-contributor-image--large { grid-row: 1; min-height: 190px; }
+  .adda-contributor-image--large img { padding: 1.5rem; }
+  .adda-contributors-grid { grid-template-columns: 1fr; }
+}
+
 /* Published event recaps shown on past event cards, modals, and detail pages. */
 .adda-recap-status {
   display: inline-flex;

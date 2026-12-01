@@ -1,0 +1,167 @@
+{% extends "templates/layouts/adda_base.html" %}
+
+{% block title %}Our Supporters & Funders — Adda Space{% endblock %}
+
+{% block adda_content %}
+<section class="adda-supporters-hero" aria-labelledby="supporters-page-title">
+  <div class="adda-container adda-supporters-hero-inner">
+    <div class="adda-supporters-hero-copy">
+      <span class="adda-supporters-hero-eyebrow">Together, we make space</span>
+      <h1 id="supporters-page-title">Our Supporters &amp; Funders</h1>
+      <p>Recognising the people and organisations that support and make Adda Space possible.</p>
+    </div>
+    <div class="adda-supporters-hero-photo" role="img" aria-label="Community members sharing ideas together"></div>
+  </div>
+</section>
+
+<main class="adda-container adda-supporters-content">
+  <section id="managing-organisation-section" class="adda-contributor-section" style="display: none;" aria-labelledby="managing-organisation-heading">
+    <div class="adda-contributor-section-heading">
+      <span class="adda-pill-badge adda-pill-teal">Who makes this possible</span>
+      <h2 id="managing-organisation-heading">Managing Organisation</h2>
+    </div>
+    <div id="managing-organisations" class="adda-managing-org-list"></div>
+  </section>
+
+  <section id="supporters-section" class="adda-contributor-section" style="display: none;" aria-labelledby="supporters-heading">
+    <div class="adda-contributor-section-heading">
+      <span class="adda-pill-badge adda-pill-teal">Community</span>
+      <h2 id="supporters-heading">Supporters</h2>
+    </div>
+    <div id="supporters-list" class="adda-contributors-grid"></div>
+  </section>
+
+  <section id="funders-section" class="adda-contributor-section" style="display: none;" aria-labelledby="funders-heading">
+    <div class="adda-contributor-section-heading">
+      <span class="adda-pill-badge adda-pill-yellow">Making it possible</span>
+      <h2 id="funders-heading">Funders</h2>
+    </div>
+    <div id="funders-list" class="adda-contributors-grid"></div>
+  </section>
+
+  <div id="contributors-loading" class="adda-state-box" aria-live="polite">
+    <p class="adda-state-desc">Loading contributor information…</p>
+  </div>
+  <div id="contributors-empty" class="adda-state-box" style="display: none;">
+    <div class="adda-state-icon" aria-hidden="true">&bull;</div>
+    <h2 class="adda-state-title">Our community is growing</h2>
+    <p class="adda-state-desc">Contributor information will appear here as it becomes available.</p>
+  </div>
+  <div id="contributors-error" class="adda-state-box adda-state-error" style="display: none;" role="status">
+    <div class="adda-state-icon" aria-hidden="true">!</div>
+    <h2 class="adda-state-title">Unable to load contributor information</h2>
+    <p class="adda-state-desc">Please refresh the page to try again.</p>
+  </div>
+</main>
+{% endblock %}
+
+{% block script %}
+<script>
+(function() {
+  'use strict';
+
+  var loadingEl = document.getElementById('contributors-loading');
+  var emptyEl = document.getElementById('contributors-empty');
+  var errorEl = document.getElementById('contributors-error');
+
+  function escapeHtml(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function initials(name) {
+    return String(name || '?').trim().split(/\s+/).slice(0, 2).map(function(part) {
+      return part.charAt(0).toUpperCase();
+    }).join('');
+  }
+
+  function imageBlock(contributor, large) {
+    var safeName = escapeHtml(contributor.contributor_name);
+    var fallbackInitials = escapeHtml(initials(contributor.contributor_name));
+    var image = contributor.image
+      ? '<img src="' + escapeHtml(contributor.image) + '" alt="' + safeName + '" loading="lazy" onerror="this.onerror=null; this.parentNode.classList.add(\'is-image-missing\'); this.remove();" />'
+      : '';
+    var fallback = image ? '' : '<span aria-hidden="true">' + fallbackInitials + '</span>';
+    var initialsAttribute = image ? ' data-initials="' + fallbackInitials + '"' : '';
+    return '<div class="adda-contributor-image' + (large ? ' adda-contributor-image--large' : '') + '"' + initialsAttribute + '>' +
+      fallback + image + '</div>';
+  }
+
+  function locationLine(contributor) {
+    var location = [contributor.city, contributor.country].filter(Boolean).map(escapeHtml).join(', ');
+    return location ? '<p class="adda-contributor-location">' + location + '</p>' : '';
+  }
+
+  function contributorLinks(contributor) {
+    var output = [];
+    if (contributor.website) {
+      output.push('<a href="' + escapeHtml(contributor.website) + '" target="_blank" rel="noopener noreferrer">Visit website <span aria-hidden="true">↗</span></a>');
+    }
+    if (contributor.contributor_type === 'Individual' && contributor.linkedin_url) {
+      output.push('<a href="' + escapeHtml(contributor.linkedin_url) + '" target="_blank" rel="noopener noreferrer">LinkedIn <span aria-hidden="true">↗</span></a>');
+    }
+    return output.length ? '<div class="adda-contributor-links">' + output.join('') + '</div>' : '';
+  }
+
+  function managingOrganisationCard(contributor) {
+    return '<article class="adda-managing-org-card">' +
+      '<div class="adda-managing-org-copy">' +
+      '<span class="adda-contributor-role">' + escapeHtml(contributor.contribution_role) + '</span>' +
+      '<h3>' + escapeHtml(contributor.contributor_name) + '</h3>' +
+      locationLine(contributor) +
+      (contributor.short_description ? '<p class="adda-contributor-description">' + escapeHtml(contributor.short_description) + '</p>' : '') +
+      contributorLinks(contributor) +
+      '</div>' + imageBlock(contributor, true) + '</article>';
+  }
+
+  function contributorCard(contributor) {
+    var individual = contributor.contributor_type === 'Individual';
+    var cardClass = individual ? 'adda-contributor-card--individual' : 'adda-contributor-card--organisation';
+    return '<article class="adda-contributor-card ' + cardClass + '">' +
+      imageBlock(contributor, false) +
+      '<div class="adda-contributor-card-copy">' +
+      '<span class="adda-contributor-role">' + escapeHtml(contributor.contribution_role) + '</span>' +
+      '<h3>' + escapeHtml(contributor.contributor_name) + '</h3>' +
+      locationLine(contributor) +
+      (contributor.short_description ? '<p class="adda-contributor-description">' + escapeHtml(contributor.short_description) + '</p>' : '') +
+      contributorLinks(contributor) + '</div></article>';
+  }
+
+  function renderSection(sectionId, listId, entries, renderCard) {
+    if (!Array.isArray(entries) || entries.length === 0) return false;
+    document.getElementById(listId).innerHTML = entries.map(renderCard).join('');
+    document.getElementById(sectionId).style.display = 'block';
+    return true;
+  }
+
+  fetch('/api/method/adda_space.api.contributors.get_contributors', {
+    headers: { 'Accept': 'application/json' }
+  })
+  .then(function(response) {
+    if (!response.ok) throw new Error('Request failed');
+    return response.json();
+  })
+  .then(function(response) {
+    var payload = response.message || response;
+    // Accept the standard Frappe envelope and a nested envelope from proxies.
+    if (payload && payload.message && payload.message.success !== undefined) {
+      payload = payload.message;
+    }
+    if (!payload || payload.success === false) throw new Error((payload && payload.error) || 'Request failed');
+    var hasManaging = renderSection('managing-organisation-section', 'managing-organisations', payload.managing_organisations, managingOrganisationCard);
+    var hasSupporters = renderSection('supporters-section', 'supporters-list', payload.supporters, contributorCard);
+    var hasFunders = renderSection('funders-section', 'funders-list', payload.funders, contributorCard);
+    loadingEl.style.display = 'none';
+    emptyEl.style.display = hasManaging || hasSupporters || hasFunders ? 'none' : 'block';
+  })
+  .catch(function() {
+    loadingEl.style.display = 'none';
+    errorEl.style.display = 'block';
+  });
+})();
+</script>
+{% endblock %}
