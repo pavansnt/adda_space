@@ -2954,6 +2954,18 @@ p.lead {
   background-color: #00734D !important;
 }
 
+.adda-cal-event-pill.cat-solvecon,
+.adda-cal-event-pill[data-category*="Solvecon"] {
+  background-color: #00545D !important;
+  color: #FFFFFF !important;
+  border-left: none;
+}
+
+.adda-cal-event-pill.cat-solvecon:hover,
+.adda-cal-event-pill[data-category*="Solvecon"]:hover {
+  background-color: #00464F !important;
+}
+
 .adda-cal-event-pill.cat-solver-jam,
 .adda-cal-event-pill[data-category="Solver Jam"],
 .adda-cal-event-pill[data-category="SolverJam"] {
