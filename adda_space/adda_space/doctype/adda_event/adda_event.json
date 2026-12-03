@@ -43,7 +43,15 @@
   "organizer_name",
   "organizer_email",
   "column_break_org",
-  "organizer_mobile"
+  "organizer_mobile",
+  "solve_ninja_sync_section",
+  "solve_ninja_event_id",
+  "solve_ninja_sync_status",
+  "column_break_solve_ninja",
+  "solve_ninja_last_synced_at",
+  "solve_ninja_sync_error",
+  "solve_ninja_payload_hash",
+  "solve_ninja_retry_count"
  ],
  "fields": [
   {
@@ -251,6 +259,65 @@
    "fieldname": "organizer_mobile",
    "fieldtype": "Data",
    "label": "Organizer Mobile"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "solve_ninja_sync_section",
+   "fieldtype": "Section Break",
+   "label": "Solve Ninja Sync"
+  },
+  {
+   "fieldname": "solve_ninja_event_id",
+   "fieldtype": "Data",
+   "label": "Solve Ninja Event ID",
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "default": "Not Synced",
+   "fieldname": "solve_ninja_sync_status",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Solve Ninja Sync Status",
+   "no_copy": 1,
+   "options": "Not Synced\nPending\nSynced\nFailed\nSkipped",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_solve_ninja",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "solve_ninja_last_synced_at",
+   "fieldtype": "Datetime",
+   "label": "Last Synced At",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "solve_ninja_sync_error",
+   "fieldtype": "Small Text",
+   "label": "Last Sync Error",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "solve_ninja_payload_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Solve Ninja Payload Hash",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "solve_ninja_retry_count",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Solve Ninja Retry Count",
+   "no_copy": 1,
+   "read_only": 1
   }
  ],
  "image_field": "cover_image",
@@ -265,7 +332,7 @@
    "link_fieldname": "event"
   }
  ],
- "modified": "2026-11-12 11:54:44.405977",
+ "modified": "2026-12-03 08:25:00.000000",
  "modified_by": "Administrator",
  "module": "Adda Space",
  "name": "Adda Event",

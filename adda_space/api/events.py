@@ -332,9 +332,7 @@ def _format_event_payload(event: Dict[str, Any]) -> Dict[str, Any]:
 		else:
 			event["cover_image"] = None
 
-	if str(event.get("type") or "").strip().lower() != "custom event":
-		event["approval_status"] = "Approved"
-	elif "approval_status" in event and event["approval_status"]:
+	if "approval_status" in event and event["approval_status"]:
 		event["approval_status"] = str(event["approval_status"]).strip()
 	else:
 		event["approval_status"] = APPROVAL_STATUS
@@ -1229,9 +1227,11 @@ def create_adda_event(**kwargs) -> Dict[str, Any]:
 	# 4. Check user roles & determine status
 	user = getattr(frappe.session, "user", None)
 	is_admin = False
+	is_trusted_creator = False
 	if user and user != "Guest":
 		roles = frappe.get_roles(user)
 		is_admin = "System Manager" in roles or "Adda Space Admin" in roles or user == "Administrator"
+		is_trusted_creator = is_admin or "Room Coordinator" in roles
 
 	req_action = str(data.get("action") or "").strip().lower()
 	req_status = str(data.get("approval_status") or data.get("status") or "").strip()
@@ -1240,15 +1240,18 @@ def create_adda_event(**kwargs) -> Dict[str, Any]:
 	event_doc = None
 	if existing_id and frappe.db.table_exists(EVENT_DOCTYPE) and frappe.db.exists(EVENT_DOCTYPE, existing_id):
 		candidate = frappe.get_doc(EVENT_DOCTYPE, existing_id)
-		# Allow modifying in-place if explicit edit action or event_id is requested:
-		if is_explicit_edit and (is_admin or candidate.owner == user):
+		# Allow modifying in-place only for admins or authenticated event owners:
+		if is_explicit_edit and (is_admin or (user and user != "Guest" and candidate.owner == user)):
 			event_doc = candidate
 		else:
 			event_doc = None
 
 	event_type = str(data.get("type") or data.get("event_type") or "Adda").strip()
 	is_custom_event = event_type.lower() == "custom event"
-	if not is_custom_event:
+	if not is_trusted_creator:
+		# Public/untrusted submissions must always go through trusted review regardless of event type.
+		final_approval_status = "Pending Review"
+	elif not is_custom_event:
 		final_approval_status = "Approved"
 	elif is_admin and req_status == "Approved":
 		final_approval_status = "Approved"
@@ -1306,6 +1309,9 @@ def create_adda_event(**kwargs) -> Dict[str, Any]:
 	event_doc.organizer_email = str(data.get("organizer_email") or (user if user != "Guest" else "")).strip() or None
 	event_doc.organizer_mobile = str(data.get("organizer_mobile") or "").strip() or None
 	event_doc.approval_status = final_approval_status
+
+	if not is_trusted_creator:
+		event_doc.flags.require_admin_approval = True
 
 	event_doc.flags.ignore_permissions = True
 	if event_doc.is_new():

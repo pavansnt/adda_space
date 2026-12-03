@@ -12,25 +12,57 @@ DEFAULT_EVENT_IMAGE = "/assets/adda_space/images/default_event_poster.jpg"
 
 
 def is_adda_admin(user=None) -> bool:
-	user = user or frappe.session.user
+	user = user or getattr(frappe.session, "user", None)
 	if not user or user == "Guest":
 		return False
 	roles = frappe.get_roles(user)
 	return "System Manager" in roles or "Adda Space Admin" in roles or user == "Administrator"
 
 
+def is_trusted_event_creator(user=None) -> bool:
+	user = user or getattr(frappe.session, "user", None)
+	if not user or user == "Guest":
+		return False
+	if is_adda_admin(user):
+		return True
+	return "Room Coordinator" in frappe.get_roles(user)
+
+
 class AddaEvent(Document):
 	def validate(self):
-		if str(self.type or "").strip().lower() != "custom event":
-			self.approval_status = "Approved"
-		elif not self.approval_status:
-			self.approval_status = "Pending Review"
+		self.enforce_approval_status()
 		self.validate_dates()
 		self.validate_room_clash()
 		self.handle_unique_id()
+		self.reset_solve_ninja_sync_fields()
 		self.update_checkin_url()
 		self.handle_qr_code()
 		self.sync_image_fields()
+
+	def enforce_approval_status(self):
+		is_custom_event = str(self.type or "").strip().lower() == "custom event"
+		user = getattr(frappe.session, "user", None)
+		is_trusted = is_trusted_event_creator(user)
+
+		if self.flags.get("require_admin_approval") or (self.is_new() and not is_trusted):
+			# Untrusted/guest submissions must always require trusted review,
+			# regardless of event type (Adda, Solver Jam, Solve Con, or Custom Event).
+			self.approval_status = "Pending Review"
+			return
+
+		if not self.is_new():
+			doc_before = self.get_doc_before_save()
+			if doc_before and doc_before.approval_status == "Pending Review" and not is_adda_admin(user):
+				self.approval_status = "Pending Review"
+				return
+			if not is_trusted:
+				self.approval_status = (doc_before.approval_status if doc_before else None) or "Pending Review"
+				return
+
+		if not is_custom_event:
+			self.approval_status = "Approved"
+		elif not self.approval_status:
+			self.approval_status = "Pending Review"
 
 	def validate_dates(self):
 		if not self.start_date_time or not self.end_date_time:
@@ -124,6 +156,20 @@ class AddaEvent(Document):
 
 		self.unique_id = candidate
 
+	def reset_solve_ninja_sync_fields(self):
+		if not self.is_new() or getattr(frappe.flags, "in_import", False):
+			return
+		for fieldname, default_val in (
+			("solve_ninja_event_id", None),
+			("solve_ninja_sync_status", "Not Synced"),
+			("solve_ninja_last_synced_at", None),
+			("solve_ninja_sync_error", None),
+			("solve_ninja_payload_hash", None),
+			("solve_ninja_retry_count", 0),
+		):
+			if self.meta.has_field(fieldname):
+				self.set(fieldname, default_val)
+
 	def update_checkin_url(self):
 		if not self.unique_id:
 			return
@@ -200,8 +246,8 @@ class AddaEvent(Document):
 
 	@frappe.whitelist()
 	def submit(self):
-		"""Ensure event is Pending Review (or Approved for Admins)."""
-		if is_adda_admin() or str(self.type or "").strip().lower() != "custom event":
+		"""Ensure event is Pending Review (or Approved for trusted creators on RB types)."""
+		if is_adda_admin() or (is_trusted_event_creator() and str(self.type or "").strip().lower() != "custom event"):
 			self.approval_status = "Approved"
 		else:
 			self.approval_status = "Pending Review"

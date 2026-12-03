@@ -155,6 +155,7 @@ has_permission = {
 
 doc_events = {
 	"Adda Event": {
+		"on_update": "adda_space.integrations.solve_ninja.handle_event_update",
 		"on_trash": "adda_space.permissions.validate_event_delete_permission",
 	},
 	"Adda Room": {
@@ -165,23 +166,13 @@ doc_events = {
 # Scheduled Tasks
 # ---------------
 
-# scheduler_events = {
-# 	"all": [
-# 		"adda_space.tasks.all"
-# 	],
-# 	"daily": [
-# 		"adda_space.tasks.daily"
-# 	],
-# 	"hourly": [
-# 		"adda_space.tasks.hourly"
-# 	],
-# 	"weekly": [
-# 		"adda_space.tasks.weekly"
-# 	],
-# 	"monthly": [
-# 		"adda_space.tasks.monthly"
-# 	],
-# }
+scheduler_events = {
+	"cron": {
+		"*/15 * * * *": [
+			"adda_space.integrations.solve_ninja.retry_failed_syncs",
+		]
+	}
+}
 
 # Testing
 # -------
