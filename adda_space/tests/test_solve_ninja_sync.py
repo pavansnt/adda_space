@@ -89,6 +89,17 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			resp.json.return_value = json_data
 		return resp
 
+	@staticmethod
+	def _sync_ok_response(solve_event_name, adda_space_event_id, action="created"):
+		return {
+			"message": {
+				"status": "success",
+				"action": action,
+				"solve_event_name": solve_event_name,
+				"adda_space_event_id": adda_space_event_id,
+			}
+		}
+
 	def test_approved_adda_solver_jam_and_solve_con_sync(self):
 		for idx, event_type in enumerate(("Adda", "Solver Jam", "Solve Con"), start=1):
 			with patch.object(frappe, "conf", self.test_conf), patch("frappe.enqueue") as mock_enqueue:
@@ -107,7 +118,9 @@ class TestSolveNinjaSync(IntegrationTestCase):
 				patch.object(frappe, "conf", self.test_conf),
 				patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 			):
-				mock_post.return_value = self._mock_response(200, {"message": {"name": f"SE-000{idx}"}})
+				mock_post.return_value = self._mock_response(
+					200, self._sync_ok_response(f"SE-000{idx}", doc.name, action="created")
+				)
 				result = solve_ninja.sync_event(doc.name)
 
 			self.assertEqual(result["status"], "synced")
@@ -208,7 +221,9 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(200, {"message": {"name": "SE-101"}})
+			mock_post.return_value = self._mock_response(
+				200, self._sync_ok_response("SE-101", doc.name, action="created")
+			)
 			first = solve_ninja.sync_event(doc.name)
 			self.assertEqual(first["status"], "synced")
 
@@ -238,7 +253,9 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(200, {"message": {"name": "SE-101"}})
+			mock_post.return_value = self._mock_response(
+				200, self._sync_ok_response("SE-101", doc.name, action="updated")
+			)
 			third = solve_ninja.sync_event(doc.name)
 			self.assertEqual(third["status"], "synced")
 			mock_post.assert_called_once()
@@ -260,7 +277,9 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(200, {"message": {"name": "SE-202"}})
+			mock_post.return_value = self._mock_response(
+				200, self._sync_ok_response("SE-202", doc.name, action="created")
+			)
 			solve_ninja.sync_event(doc.name)
 
 		doc.reload()
@@ -489,7 +508,9 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(200, {"message": {"name": "SE-APPROVED-GUEST"}})
+			mock_post.return_value = self._mock_response(
+				200, self._sync_ok_response("SE-APPROVED-GUEST", guest_jam_id, action="created")
+			)
 			final_res = solve_ninja.sync_event(guest_jam_id)
 			self.assertEqual(final_res["status"], "synced")
 			self.assertEqual(final_res["solve_ninja_event_id"], "SE-APPROVED-GUEST")
@@ -524,7 +545,9 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(200, {"message": {"name": "SE-REJ-1"}})
+			mock_post.return_value = self._mock_response(
+				200, self._sync_ok_response("SE-REJ-1", doc.name, action="created")
+			)
 			res = solve_ninja.sync_event(doc.name)
 			self.assertEqual(res["status"], "synced")
 
@@ -542,3 +565,117 @@ class TestSolveNinjaSync(IntegrationTestCase):
 		self.assertEqual(doc.solve_ninja_sync_status, "Failed")
 		self.assertIn("unpublish", (doc.solve_ninja_sync_error or "").lower())
 		self.assertEqual(doc.solve_ninja_retry_count, 3)
+
+	def test_exact_nested_response_clears_error_and_stores_solve_event_name(self):
+		with patch.object(frappe, "conf", self.test_conf), patch("frappe.enqueue"):
+			doc = self._create_event(title="Exact Nested Response Event", type="Solver Jam")
+
+		# Simulate a prior failed sync with an error message and retry count
+		frappe.db.set_value(
+			"Adda Event",
+			doc.name,
+			{
+				"solve_ninja_sync_status": "Failed",
+				"solve_ninja_sync_error": "Previous error that must be cleared",
+				"solve_ninja_retry_count": 2,
+			},
+			update_modified=False,
+		)
+
+		exact_response = {
+			"message": {
+				"status": "success",
+				"action": "created",
+				"solve_event_name": "uvael29jjo",
+				"adda_space_event_id": doc.name,
+			}
+		}
+		with (
+			patch.object(frappe, "conf", self.test_conf),
+			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
+		):
+			mock_post.return_value = self._mock_response(200, exact_response)
+			res = solve_ninja.sync_event(doc.name)
+
+		self.assertEqual(res["status"], "synced")
+		self.assertEqual(res["solve_ninja_event_id"], "uvael29jjo")
+		doc.reload()
+		self.assertEqual(doc.solve_ninja_event_id, "uvael29jjo")
+		self.assertEqual(doc.solve_ninja_sync_status, "Synced")
+		self.assertIsNotNone(doc.solve_ninja_last_synced_at)
+		self.assertFalse(doc.solve_ninja_sync_error)
+		self.assertEqual(doc.solve_ninja_retry_count, 0)
+
+	def test_invalid_response_contracts_fail_safely(self):
+		with patch.object(frappe, "conf", self.test_conf), patch("frappe.enqueue"):
+			doc = self._create_event(title="Response Validation Event")
+
+		invalid_cases = [
+			(
+				"unsuccessful_status",
+				{
+					"message": {
+						"status": "error",
+						"error": "Validation failed in Solve Ninja",
+						"solve_event_name": "uvael29jjo",
+						"adda_space_event_id": doc.name,
+					}
+				},
+			),
+			(
+				"missing_status",
+				{
+					"message": {
+						"action": "created",
+						"solve_event_name": "uvael29jjo",
+						"adda_space_event_id": doc.name,
+					}
+				},
+			),
+			(
+				"missing_solve_event_name",
+				{
+					"message": {
+						"status": "success",
+						"action": "created",
+						"adda_space_event_id": doc.name,
+					}
+				},
+			),
+			(
+				"mismatched_external_id",
+				{
+					"message": {
+						"status": "success",
+						"action": "created",
+						"solve_event_name": "uvael29jjo",
+						"adda_space_event_id": "DIFFERENT-EVENT-ID",
+					}
+				},
+			),
+			(
+				"missing_external_id",
+				{
+					"message": {
+						"status": "success",
+						"action": "created",
+						"solve_event_name": "uvael29jjo",
+					}
+				},
+			),
+		]
+
+		for label, body in invalid_cases:
+			with (
+				self.subTest(case=label),
+				patch.object(frappe, "conf", self.test_conf),
+				patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
+			):
+				mock_post.return_value = self._mock_response(200, body)
+				res = solve_ninja.sync_event(doc.name)
+				self.assertEqual(res["status"], "failed")
+				self.assertFalse(res["retryable"])
+				doc.reload()
+				self.assertEqual(doc.solve_ninja_sync_status, "Failed")
+				self.assertFalse(doc.solve_ninja_event_id)
+				self.assertTrue(doc.solve_ninja_sync_error)

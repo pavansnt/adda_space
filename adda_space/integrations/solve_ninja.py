@@ -405,31 +405,64 @@ def _extract_error_detail(response: requests.Response) -> str:
 	return str(data).strip()[:300]
 
 
-def _extract_remote_event_id(body: Any) -> str:
-	if isinstance(body, str):
-		return body.strip()
+def _extract_remote_event_id(body: Any, expected_event_id: str | None = None) -> str:
 	if not isinstance(body, dict):
-		return ""
+		raise SolveNinjaSyncError(
+			"Solve Ninja sync returned unexpected non-object JSON response.",
+			retryable=False,
+		)
 
 	msg = body.get("message")
-	if isinstance(msg, str):
-		return msg.strip()
-	if isinstance(msg, dict):
-		if msg.get("success") is False:
-			err = msg.get("error") or msg.get("message") or "Destination rejected event sync."
-			raise SolveNinjaSyncError(str(err), retryable=False)
-		for key in ("name", "solve_event", "event", "id", "docname"):
-			if msg.get(key):
-				return str(msg[key]).strip()
+	if not isinstance(msg, dict):
+		raise SolveNinjaSyncError(
+			"Solve Ninja sync response missing 'message' object.",
+			retryable=False,
+		)
+
+	if msg.get("success") is False:
+		err = msg.get("error") or msg.get("message") or "Destination rejected event sync."
+		raise SolveNinjaSyncError(str(err), retryable=False)
+
+	status = str(msg.get("status") or "").strip().lower()
+	if status != "success":
+		err = (
+			msg.get("error")
+			or msg.get("message")
+			or f"Solve Ninja sync returned unsuccessful status '{msg.get('status') or 'missing'}'."
+		)
+		raise SolveNinjaSyncError(str(err), retryable=False)
+
+	if expected_event_id:
+		returned_external_id = str(msg.get("adda_space_event_id") or "").strip()
+		if returned_external_id != str(expected_event_id).strip():
+			raise SolveNinjaSyncError(
+				f"Solve Ninja response adda_space_event_id '{returned_external_id}' did not match '{expected_event_id}'.",
+				retryable=False,
+			)
+
+	remote_id = ""
+	for key in ("solve_event_name", "name", "solve_event", "event", "id", "docname"):
+		if msg.get(key):
+			remote_id = str(msg[key]).strip()
+			break
+
+	if not remote_id:
 		for nested_key in ("doc", "data"):
 			nested = msg.get(nested_key)
-			if isinstance(nested, dict) and nested.get("name"):
-				return str(nested["name"]).strip()
+			if isinstance(nested, dict):
+				for key in ("solve_event_name", "name"):
+					if nested.get(key):
+						remote_id = str(nested[key]).strip()
+						break
+			if remote_id:
+				break
 
-	for key in ("name", "solve_event", "event", "id", "docname"):
-		if body.get(key):
-			return str(body[key]).strip()
-	return ""
+	if not remote_id:
+		raise SolveNinjaSyncError(
+			"Solve Ninja sync succeeded but response did not contain remote Solve Event name.",
+			retryable=False,
+		)
+	return remote_id
 
 
 def _post_sync_payload(payload: dict[str, Any], config: dict[str, Any]) -> str:
@@ -468,13 +501,8 @@ def _post_sync_payload(payload: dict[str, Any], config: dict[str, Any]) -> str:
 	except ValueError as exc:
 		raise SolveNinjaSyncError("Solve Ninja sync returned invalid JSON.", retryable=True) from exc
 
-	remote_id = _extract_remote_event_id(body)
-	if not remote_id:
-		raise SolveNinjaSyncError(
-			"Solve Ninja sync succeeded but response did not contain remote Solve Event name.",
-			retryable=False,
-		)
-	return remote_id
+	expected_event_id = str(payload.get("custom_adda_space_event_id") or "").strip() or None
+	return _extract_remote_event_id(body, expected_event_id=expected_event_id)
 
 
 def _sanitize_error_message(message: str, config: dict[str, Any] | None = None) -> str:
