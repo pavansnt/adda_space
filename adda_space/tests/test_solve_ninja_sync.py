@@ -448,22 +448,21 @@ class TestSolveNinjaSync(IntegrationTestCase):
 				self.assertEqual(sync_res["status"], "ineligible")
 				mock_post.assert_not_called()
 
-		# Guest cannot bypass approval via direct insert or edit another guest's event
+		# Guest updating a Pending Review proposal keeps Pending Review and never syncs
 		guest_jam_id = self.created_events[1]
 		with patch.object(frappe, "conf", self.test_conf), patch("frappe.enqueue") as mock_enqueue:
 			edit_res = create_adda_event(
 				event_id=guest_jam_id,
 				action="edit",
-				title="Guest Tamper Attempt",
+				title="Guest Updated Pending Proposal",
 				type="Solver Jam",
-				description="Should create a separate Pending Review proposal, not edit in place.",
+				description="Updated pending proposal still awaiting admin approval.",
 				start_date_time=add_to_date(now, days=45).strftime("%Y-%m-%d %H:%M:%S"),
 				end_date_time=add_to_date(now, days=45, hours=2).strftime("%Y-%m-%d %H:%M:%S"),
 				city="Bengaluru",
 				room_name="Sync Test Room",
 			)
-			self.created_events.append(edit_res["name"])
-			self.assertNotEqual(edit_res["name"], guest_jam_id)
+			self.assertEqual(edit_res["name"], guest_jam_id)
 			self.assertEqual(edit_res["approval_status"], "Pending Review")
 			mock_enqueue.assert_not_called()
 
@@ -494,6 +493,28 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			final_res = solve_ninja.sync_event(guest_jam_id)
 			self.assertEqual(final_res["status"], "synced")
 			self.assertEqual(final_res["solve_ninja_event_id"], "SE-APPROVED-GUEST")
+
+		# Once Approved, a Guest cannot edit the approved event in-place via create_adda_event
+		frappe.set_user("Guest")
+		with patch.object(frappe, "conf", self.test_conf), patch("frappe.enqueue") as mock_enqueue:
+			tamper_res = create_adda_event(
+				event_id=guest_jam_id,
+				action="edit",
+				title="Guest Tamper After Approval",
+				type="Solver Jam",
+				description="Must not modify the approved event.",
+				start_date_time=add_to_date(now, days=46).strftime("%Y-%m-%d %H:%M:%S"),
+				end_date_time=add_to_date(now, days=46, hours=2).strftime("%Y-%m-%d %H:%M:%S"),
+				city="Bengaluru",
+				room_name="Sync Test Room",
+			)
+			self.created_events.append(tamper_res["name"])
+			self.assertNotEqual(tamper_res["name"], guest_jam_id)
+			self.assertEqual(tamper_res["approval_status"], "Pending Review")
+			mock_enqueue.assert_not_called()
+		frappe.set_user("Administrator")
+		guest_doc.reload()
+		self.assertEqual(guest_doc.title, "Guest Updated Pending Proposal")
 
 	def test_previously_synced_event_rejected_preserves_id_and_flags_status(self):
 		with patch.object(frappe, "conf", self.test_conf), patch("frappe.enqueue"):

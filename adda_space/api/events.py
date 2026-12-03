@@ -1240,8 +1240,12 @@ def create_adda_event(**kwargs) -> Dict[str, Any]:
 	event_doc = None
 	if existing_id and frappe.db.table_exists(EVENT_DOCTYPE) and frappe.db.exists(EVENT_DOCTYPE, existing_id):
 		candidate = frappe.get_doc(EVENT_DOCTYPE, existing_id)
-		# Allow modifying in-place only for admins or authenticated event owners:
-		if is_explicit_edit and (is_admin or (user and user != "Guest" and candidate.owner == user)):
+		# Allow modifying in-place for trusted admins/owners, and only for Pending Review guest proposals:
+		can_edit_candidate = is_admin or (
+			candidate.owner == user
+			and (is_trusted_creator or candidate.approval_status == "Pending Review")
+		)
+		if is_explicit_edit and can_edit_candidate:
 			event_doc = candidate
 		else:
 			event_doc = None
