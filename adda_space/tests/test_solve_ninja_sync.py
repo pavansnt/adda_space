@@ -79,15 +79,26 @@ class TestSolveNinjaSync(IntegrationTestCase):
 		return doc
 
 	@staticmethod
-	def _mock_response(status_code=200, json_data=None, text=""):
+	def _mock_response(status_code=200, json_data=None, text="", content=b"", headers=None):
 		resp = MagicMock()
 		resp.status_code = status_code
 		resp.text = text
+		resp.content = content
+		resp.headers = headers or {}
 		if json_data is None:
 			resp.json.side_effect = ValueError("No JSON")
 		else:
 			resp.json.return_value = json_data
 		return resp
+
+	@classmethod
+	def _mock_sync_and_upload_post(cls, sync_response, upload_file_url="/files/default_event_poster.jpg"):
+		def _side_effect(url, *args, **kwargs):
+			if url.endswith("/api/method/upload_file"):
+				return cls._mock_response(200, {"message": {"file_url": upload_file_url}})
+			return sync_response
+
+		return _side_effect
 
 	@staticmethod
 	def _sync_ok_response(solve_event_name, adda_space_event_id, action="created"):
@@ -118,16 +129,24 @@ class TestSolveNinjaSync(IntegrationTestCase):
 				patch.object(frappe, "conf", self.test_conf),
 				patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 			):
-				mock_post.return_value = self._mock_response(
-					200, self._sync_ok_response(f"SE-000{idx}", doc.name, action="created")
+				mock_post.side_effect = self._mock_sync_and_upload_post(
+					self._mock_response(
+						200, self._sync_ok_response(f"SE-000{idx}", doc.name, action="created")
+					)
 				)
 				result = solve_ninja.sync_event(doc.name)
 
 			self.assertEqual(result["status"], "synced")
-			mock_post.assert_called_once()
-			call_kwargs = mock_post.call_args.kwargs
+			self.assertEqual(mock_post.call_count, 2)
+			upload_call, sync_call = mock_post.call_args_list
 			self.assertEqual(
-				mock_post.call_args.args[0],
+				upload_call.args[0],
+				"https://solveninja.example.org/api/method/upload_file",
+			)
+			self.assertIn("file", upload_call.kwargs["files"])
+			call_kwargs = sync_call.kwargs
+			self.assertEqual(
+				sync_call.args[0],
 				"https://solveninja.example.org/api/method/adda_space_sync_event",
 			)
 			self.assertEqual(
@@ -140,10 +159,7 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			self.assertEqual(sent["type"], event_type)
 			self.assertEqual(sent["city"], "Bengaluru")
 			self.assertEqual(sent["people_expected"], 25)
-			self.assertEqual(
-				sent["cover_image"],
-				"https://adda.example.org/assets/adda_space/images/default_event_poster.jpg",
-			)
+			self.assertEqual(sent["cover_image"], "/files/default_event_poster.jpg")
 
 			doc.reload()
 			self.assertEqual(doc.solve_ninja_event_id, f"SE-000{idx}")
@@ -221,8 +237,10 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(
-				200, self._sync_ok_response("SE-101", doc.name, action="created")
+			mock_post.side_effect = self._mock_sync_and_upload_post(
+				self._mock_response(
+					200, self._sync_ok_response("SE-101", doc.name, action="created")
+				)
 			)
 			first = solve_ninja.sync_event(doc.name)
 			self.assertEqual(first["status"], "synced")
@@ -253,13 +271,15 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(
-				200, self._sync_ok_response("SE-101", doc.name, action="updated")
+			mock_post.side_effect = self._mock_sync_and_upload_post(
+				self._mock_response(
+					200, self._sync_ok_response("SE-101", doc.name, action="updated")
+				)
 			)
 			third = solve_ninja.sync_event(doc.name)
 			self.assertEqual(third["status"], "synced")
-			mock_post.assert_called_once()
-			sent = mock_post.call_args.kwargs["json"]
+			self.assertEqual(mock_post.call_count, 2)
+			sent = mock_post.call_args_list[1].kwargs["json"]
 			self.assertEqual(sent["custom_adda_space_event_id"], doc.name)
 			self.assertEqual(sent["title"], "Updated Event Title")
 			self.assertEqual(sent["people_expected"], 50)
@@ -277,8 +297,10 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(
-				200, self._sync_ok_response("SE-202", doc.name, action="created")
+			mock_post.side_effect = self._mock_sync_and_upload_post(
+				self._mock_response(
+					200, self._sync_ok_response("SE-202", doc.name, action="created")
+				)
 			)
 			solve_ninja.sync_event(doc.name)
 
@@ -351,11 +373,11 @@ class TestSolveNinjaSync(IntegrationTestCase):
 		# 2. Permanent 400 error sets retry count to max_retries so it stops retrying
 		with (
 			patch.object(frappe, "conf", self.test_conf),
-			patch(
-				"adda_space.integrations.solve_ninja.requests.post",
-				return_value=self._mock_response(400, {"message": "Invalid city"}),
-			),
+			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
+			mock_post.side_effect = self._mock_sync_and_upload_post(
+				self._mock_response(400, {"message": "Invalid city"})
+			)
 			res_400 = solve_ninja.sync_event(doc.name)
 
 		self.assertEqual(res_400["status"], "failed")
@@ -368,25 +390,75 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			self.assertNotIn(doc.name, queued_after)
 
 	def test_image_handling_absolute_external_and_private_upload(self):
-		# 1. External HTTPS URL preserved
+		# 1. Default upload_images=True downloads external HTTPS / protocol-relative URLs and uploads bytes
 		doc_ext = SimpleNamespace(name="EV1", cover_image="https://cdn.example.org/poster.jpg", image=None)
-		cfg = solve_ninja.get_solve_ninja_config()
-		with patch.object(frappe, "conf", self.test_conf):
-			cfg = solve_ninja.get_solve_ninja_config()
-			self.assertEqual(solve_ninja.resolve_cover_image(doc_ext, cfg), "https://cdn.example.org/poster.jpg")
-
-			# 2. Protocol-relative normalized to https://
-			doc_proto = SimpleNamespace(name="EV2", cover_image="//cdn.example.org/poster.jpg", image=None)
-			self.assertEqual(solve_ninja.resolve_cover_image(doc_proto, cfg), "https://cdn.example.org/poster.jpg")
-
-			# 3. Empty falls back to default poster as absolute URL (never omitted)
-			doc_blank = SimpleNamespace(name="EV3", cover_image="", image="")
-			self.assertEqual(
-				solve_ninja.resolve_cover_image(doc_blank, cfg),
-				"https://adda.example.org/assets/adda_space/images/default_event_poster.jpg",
+		with (
+			patch.object(frappe, "conf", self.test_conf),
+			patch("adda_space.integrations.solve_ninja.requests.get") as mock_get,
+			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
+		):
+			mock_get.return_value = self._mock_response(
+				200, content=b"jpgbytes", headers={"Content-Type": "image/jpeg"}
 			)
+			mock_post.return_value = self._mock_response(
+				200, {"message": {"file_url": "https://solveninja.example.org/files/poster.jpg"}}
+			)
+			cfg = solve_ninja.get_solve_ninja_config()
+			self.assertTrue(cfg["upload_images"])
+			resolved = solve_ninja.resolve_cover_image(doc_ext, cfg)
+			self.assertEqual(resolved, "/files/poster.jpg")
+			mock_get.assert_called_once_with("https://cdn.example.org/poster.jpg", timeout=10.0)
+			mock_post.assert_called_once()
+			self.assertEqual(mock_post.call_args.args[0], "https://solveninja.example.org/api/method/upload_file")
 
-		# 4. Private attachment uploaded via /api/method/upload_file
+			# 2. Protocol-relative URL normalized to https:// before downloading & uploading
+			mock_get.reset_mock()
+			mock_post.reset_mock()
+			doc_proto = SimpleNamespace(name="EV2", cover_image="//cdn.example.org/photo?id=42", image=None)
+			mock_get.return_value = self._mock_response(
+				200, content=b"pngbytes", headers={"Content-Type": "image/png"}
+			)
+			mock_post.return_value = self._mock_response(200, {"message": {"file_url": "/files/photo.png"}})
+			resolved_proto = solve_ninja.resolve_cover_image(doc_proto, cfg)
+			self.assertEqual(resolved_proto, "/files/photo.png")
+			mock_get.assert_called_once_with("https://cdn.example.org/photo?id=42", timeout=10.0)
+			self.assertEqual(mock_post.call_args.kwargs["files"]["file"][0], "photo.png")
+
+			# 3. Same-origin Adda Space absolute URL reads local bytes without HTTP GET
+			mock_get.reset_mock()
+			mock_post.reset_mock()
+			doc_same = SimpleNamespace(
+				name="EV2B", cover_image="https://adda.example.org/files/local_poster.png", image=None
+			)
+			with patch(
+				"adda_space.integrations.solve_ninja._read_local_file_bytes",
+				return_value=("local_poster.png", b"localbytes"),
+			):
+				mock_post.return_value = self._mock_response(
+					200, {"message": {"file_url": "/files/local_poster.png"}}
+				)
+				self.assertEqual(solve_ninja.resolve_cover_image(doc_same, cfg), "/files/local_poster.png")
+			mock_get.assert_not_called()
+
+			# 4. Non-image HTML response from external URL fails without retrying
+			mock_get.reset_mock()
+			mock_post.reset_mock()
+			mock_get.return_value = self._mock_response(
+				200, content=b"<html>404</html>", headers={"Content-Type": "text/html; charset=utf-8"}
+			)
+			with self.assertRaises(solve_ninja.SolveNinjaSyncError) as ctx:
+				solve_ninja.resolve_cover_image(doc_ext, cfg)
+			self.assertFalse(ctx.exception.retryable)
+			mock_post.assert_not_called()
+
+			# 5. Blank cover_image uploads default poster and returns relative path
+			doc_blank = SimpleNamespace(name="EV3", cover_image="", image="")
+			mock_post.return_value = self._mock_response(
+				200, {"message": {"file_url": "/files/default_event_poster.jpg"}}
+			)
+			self.assertEqual(solve_ninja.resolve_cover_image(doc_blank, cfg), "/files/default_event_poster.jpg")
+
+		# 6. Private attachment uploaded via /api/method/upload_file returns relative /files/ path
 		doc_priv = SimpleNamespace(name="EV4", cover_image="/private/files/secret_poster.png", image=None)
 		with (
 			patch.object(frappe, "conf", self.test_conf),
@@ -397,11 +469,25 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			mock_post.return_value = self._mock_response(200, {"message": {"file_url": "/files/secret_poster.png"}})
 			cfg = solve_ninja.get_solve_ninja_config()
 			resolved = solve_ninja.resolve_cover_image(doc_priv, cfg)
-			self.assertEqual(resolved, "https://solveninja.example.org/files/secret_poster.png")
+			self.assertEqual(resolved, "/files/secret_poster.png")
 			mock_post.assert_called_once()
 			self.assertEqual(
 				mock_post.call_args.args[0],
 				"https://solveninja.example.org/api/method/upload_file",
+			)
+
+		# 7. Explicit solve_ninja_upload_images=False preserves external/base URL resolution
+		no_upload_conf = {**self.test_conf, "solve_ninja_upload_images": False}
+		with patch.object(frappe, "conf", no_upload_conf):
+			cfg_no_upload = solve_ninja.get_solve_ninja_config()
+			self.assertFalse(cfg_no_upload["upload_images"])
+			self.assertEqual(
+				solve_ninja.resolve_cover_image(doc_ext, cfg_no_upload),
+				"https://cdn.example.org/poster.jpg",
+			)
+			self.assertEqual(
+				solve_ninja.resolve_cover_image(doc_blank, cfg_no_upload),
+				"https://adda.example.org/assets/adda_space/images/default_event_poster.jpg",
 			)
 
 	def test_saving_event_succeeds_when_remote_api_unavailable(self):
@@ -508,8 +594,10 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(
-				200, self._sync_ok_response("SE-APPROVED-GUEST", guest_jam_id, action="created")
+			mock_post.side_effect = self._mock_sync_and_upload_post(
+				self._mock_response(
+					200, self._sync_ok_response("SE-APPROVED-GUEST", guest_jam_id, action="created")
+				)
 			)
 			final_res = solve_ninja.sync_event(guest_jam_id)
 			self.assertEqual(final_res["status"], "synced")
@@ -545,8 +633,10 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(
-				200, self._sync_ok_response("SE-REJ-1", doc.name, action="created")
+			mock_post.side_effect = self._mock_sync_and_upload_post(
+				self._mock_response(
+					200, self._sync_ok_response("SE-REJ-1", doc.name, action="created")
+				)
 			)
 			res = solve_ninja.sync_event(doc.name)
 			self.assertEqual(res["status"], "synced")
@@ -594,7 +684,9 @@ class TestSolveNinjaSync(IntegrationTestCase):
 			patch.object(frappe, "conf", self.test_conf),
 			patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 		):
-			mock_post.return_value = self._mock_response(200, exact_response)
+			mock_post.side_effect = self._mock_sync_and_upload_post(
+				self._mock_response(200, exact_response)
+			)
 			res = solve_ninja.sync_event(doc.name)
 
 		self.assertEqual(res["status"], "synced")
@@ -671,7 +763,9 @@ class TestSolveNinjaSync(IntegrationTestCase):
 				patch.object(frappe, "conf", self.test_conf),
 				patch("adda_space.integrations.solve_ninja.requests.post") as mock_post,
 			):
-				mock_post.return_value = self._mock_response(200, body)
+				mock_post.side_effect = self._mock_sync_and_upload_post(
+					self._mock_response(200, body)
+				)
 				res = solve_ninja.sync_event(doc.name)
 				self.assertEqual(res["status"], "failed")
 				self.assertFalse(res["retryable"])

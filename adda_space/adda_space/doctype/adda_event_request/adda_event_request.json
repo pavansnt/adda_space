@@ -150,6 +150,7 @@
    "fieldname": "cover_image",
    "fieldtype": "Attach Image",
    "label": "Event Poster",
+   "length": 1000,
    "reqd": 0
   },
   {

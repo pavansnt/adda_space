@@ -7,7 +7,7 @@ import json
 import mimetypes
 import os
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import frappe
 from frappe import _
@@ -132,7 +132,7 @@ def get_solve_ninja_config() -> dict[str, Any]:
 		"timeout": timeout,
 		"max_retries": max_retries,
 		"adda_space_base_url": adda_space_base_url,
-		"upload_images": _as_bool(conf.get("solve_ninja_upload_images"), default=False),
+		"upload_images": _as_bool(conf.get("solve_ninja_upload_images"), default=True),
 	}
 
 
@@ -263,14 +263,48 @@ def _read_local_file_bytes(file_path: str) -> tuple[str, bytes]:
 	)
 
 
-def _upload_image_to_solve_ninja(file_path: str, event_name: str, config: dict[str, Any]) -> str:
-	"""Upload a local cover image to Solve Ninja as a public file and return its URL."""
+def _normalize_uploaded_file_url(file_url: str, site_base_url: str) -> str:
+	"""Return a relative /files/... path for uploaded Frappe files on Solve Ninja."""
+	cleaned = str(file_url or "").strip()
+	if not cleaned:
+		return ""
+	if cleaned.startswith(("http://", "https://")):
+		base = str(site_base_url or "").strip().rstrip("/")
+		if base:
+			parsed_file = urlsplit(cleaned)
+			parsed_base = urlsplit(base)
+			if (
+				parsed_file.scheme.lower() == parsed_base.scheme.lower()
+				and parsed_file.netloc.lower() == parsed_base.netloc.lower()
+				and parsed_file.path.startswith("/files/")
+			):
+				return parsed_file.path
+		raise SolveNinjaSyncError(
+			"Solve Ninja upload_file returned a file URL outside its public /files/ path.",
+			retryable=False,
+		)
+	path = cleaned if cleaned.startswith("/") else f"/{cleaned}"
+	if not path.startswith("/files/"):
+		raise SolveNinjaSyncError(
+			"Solve Ninja upload_file returned a file URL outside its public /files/ path.",
+			retryable=False,
+		)
+	return path
+
+
+def _upload_bytes_to_solve_ninja(
+	filename: str,
+	content: bytes,
+	mime_type: str | None,
+	event_name: str,
+	config: dict[str, Any],
+) -> str:
+	"""Upload raw image bytes to Solve Ninja as a public file and return its relative path."""
 	upload_url = config.get("upload_url")
 	if not upload_url or not _is_valid_http_url(upload_url):
 		raise SolveNinjaSyncError("Invalid Solve Ninja upload_file URL.", retryable=False)
 
-	filename, content = _read_local_file_bytes(file_path)
-	mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+	resolved_mime = mime_type or mimetypes.guess_type(filename)[0] or "application/octet-stream"
 	headers = {
 		"Authorization": f"token {config['token']}",
 		"Accept": "application/json",
@@ -280,7 +314,7 @@ def _upload_image_to_solve_ninja(file_path: str, event_name: str, config: dict[s
 		response = requests.post(
 			upload_url,
 			headers=headers,
-			files={"file": (filename, content, mime_type)},
+			files={"file": (filename, content, resolved_mime)},
 			data={"is_private": "0", "folder": "Home"},
 			timeout=config["timeout"],
 		)
@@ -316,24 +350,103 @@ def _upload_image_to_solve_ninja(file_path: str, event_name: str, config: dict[s
 			retryable=False,
 		)
 
-	if file_url.startswith(("http://", "https://")):
-		return file_url
-	path = file_url if file_url.startswith("/") else f"/{file_url}"
-	return f"{config['site_base_url']}{path}"
+	return _normalize_uploaded_file_url(file_url, config.get("site_base_url") or "")
+
+
+def _download_remote_image_bytes(image_url: str, config: dict[str, Any]) -> tuple[str, bytes, str]:
+	"""Download an external image URL so it can be uploaded directly to Solve Ninja."""
+	if not _is_valid_http_url(image_url):
+		raise SolveNinjaSyncError("Cover image URL must use HTTP or HTTPS.", retryable=False)
+	try:
+		response = requests.get(image_url, timeout=config["timeout"])
+	except requests.RequestException as exc:
+		raise SolveNinjaSyncError(
+			f"Failed downloading cover image '{image_url}': {exc}",
+			retryable=True,
+		) from exc
+
+	if response.status_code >= 400:
+		retryable = response.status_code in RETRYABLE_STATUS_CODES or (
+			response.status_code not in NON_RETRYABLE_STATUS_CODES and response.status_code >= 500
+		)
+		raise SolveNinjaSyncError(
+			f"Downloading cover image '{image_url}' returned HTTP {response.status_code}.",
+			retryable=retryable,
+			status_code=response.status_code,
+		)
+
+	content = response.content or b""
+	if not content:
+		raise SolveNinjaSyncError(
+			f"Downloaded cover image '{image_url}' was empty.",
+			retryable=False,
+		)
+
+	raw_ct = response.headers.get("Content-Type") if hasattr(response, "headers") and response.headers else ""
+	content_type = str(raw_ct or "").split(";", 1)[0].strip().lower()
+	if content_type.startswith(("text/html", "application/json", "application/xml", "text/plain")):
+		raise SolveNinjaSyncError(
+			f"Cover image URL '{image_url}' returned non-image Content-Type '{content_type}'.",
+			retryable=False,
+		)
+
+	parsed_path = unquote(urlsplit(image_url).path or "")
+	filename = os.path.basename(parsed_path.rstrip("/")) or "cover_image"
+	if "." not in filename:
+		ext = mimetypes.guess_extension(content_type) if content_type else None
+		if ext == ".jpe":
+			ext = ".jpg"
+		filename = f"{filename}{ext or '.jpg'}"
+
+	mime_type = (
+		content_type
+		if content_type.startswith("image/")
+		else (mimetypes.guess_type(filename)[0] or "application/octet-stream")
+	)
+	return filename, content, mime_type
+
+
+def _upload_image_to_solve_ninja(file_path: str, event_name: str, config: dict[str, Any]) -> str:
+	"""Upload a local cover image to Solve Ninja as a public file and return its relative path."""
+	filename, content = _read_local_file_bytes(file_path)
+	mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+	return _upload_bytes_to_solve_ninja(filename, content, mime_type, event_name, config)
 
 
 def resolve_cover_image(doc: Any, config: dict[str, Any]) -> str:
 	"""
-	Resolve Adda Event.cover_image into a destination-accessible URL.
-	- External URLs stay external.
-	- Public relative paths resolve against adda_space_base_url (or upload_file if enabled).
-	- Private attachments (/private/files/...) fall back to existing public copies or upload_file.
+	Resolve Adda Event.cover_image for Solve Ninja.
+	- When upload_images is enabled (default), upload local or remote images via
+	  Solve Ninja's /api/method/upload_file and return the relative /files/... path.
+	- Private attachments (/private/files/...) always upload if no public copy exists.
+	- When upload_images is disabled, return external URLs or resolve relative paths
+	  against adda_space_base_url.
 	"""
+	event_name = str(_doc_get(doc, "name") or "")
 	raw = _raw_cover_image(doc)
 	if raw.startswith("//"):
-		return f"https:{raw}"
+		raw = f"https:{raw}"
+
 	if raw.startswith(("http://", "https://")):
-		return raw
+		if not config.get("upload_images"):
+			return raw
+
+		adda_base = str(config.get("adda_space_base_url") or "").strip().rstrip("/")
+		parsed_raw = urlsplit(raw)
+		if adda_base:
+			parsed_base = urlsplit(adda_base)
+			if (
+				parsed_raw.scheme.lower() == parsed_base.scheme.lower()
+				and parsed_raw.netloc.lower() == parsed_base.netloc.lower()
+				and parsed_raw.path.startswith(("/files/", "/private/files/", "/assets/"))
+			):
+				try:
+					return _upload_image_to_solve_ninja(parsed_raw.path, event_name, config)
+				except SolveNinjaSyncError:
+					pass
+
+		filename, content, mime_type = _download_remote_image_bytes(raw, config)
+		return _upload_bytes_to_solve_ninja(filename, content, mime_type, event_name, config)
 
 	normalized = raw if raw.startswith("/") else f"/{raw}"
 	if normalized.startswith("/private/files/"):
@@ -341,10 +454,10 @@ def resolve_cover_image(doc: Any, config: dict[str, Any]) -> str:
 		if public_copy:
 			normalized = public_copy
 		else:
-			return _upload_image_to_solve_ninja(normalized, str(_doc_get(doc, "name") or ""), config)
+			return _upload_image_to_solve_ninja(normalized, event_name, config)
 
 	if config.get("upload_images"):
-		return _upload_image_to_solve_ninja(normalized, str(doc.get("name") or ""), config)
+		return _upload_image_to_solve_ninja(normalized, event_name, config)
 
 	base_url = str(config.get("adda_space_base_url") or "").strip().rstrip("/")
 	if not base_url or not _is_valid_http_url(base_url):
@@ -369,6 +482,7 @@ def compute_event_hash(doc: Any, config: dict[str, Any]) -> str:
 		"cover_image": _raw_cover_image(doc),
 		"adda_space_base_url": str(config.get("adda_space_base_url") or ""),
 		"upload_images": bool(config.get("upload_images")),
+		"relative_uploaded_image_path": bool(config.get("upload_images")),
 	}
 	encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 	return hashlib.sha256(encoded.encode("utf-8")).hexdigest()

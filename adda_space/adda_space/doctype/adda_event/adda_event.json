@@ -178,12 +178,14 @@
    "default": "/assets/adda_space/images/default_event_poster.jpg",
    "fieldname": "cover_image",
    "fieldtype": "Attach Image",
-   "label": "Cover Image"
+   "label": "Cover Image",
+   "length": 1000
   },
   {
    "fieldname": "image",
    "fieldtype": "Data",
-   "label": "Image URL"
+   "label": "Image URL",
+   "length": 1000
   },
   {
    "fieldname": "participation_section",
