@@ -171,7 +171,7 @@ class AddaEvent(Document):
 				self.set(fieldname, default_val)
 
 	def update_checkin_url(self):
-		if not self.unique_id:
+		if not self.unique_id or (self.checkin_url and str(self.checkin_url).strip()):
 			return
 		try:
 			base_url = None

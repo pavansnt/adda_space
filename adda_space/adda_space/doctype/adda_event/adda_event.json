@@ -225,8 +225,7 @@
   {
    "fieldname": "checkin_url",
    "fieldtype": "Small Text",
-   "label": "Checkin URL",
-   "read_only": 1
+   "label": "Checkin URL"
   },
   {
    "fieldname": "column_break_checkin",
