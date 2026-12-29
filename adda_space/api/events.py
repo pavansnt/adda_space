@@ -992,6 +992,7 @@ def get_adda_events(
 	# 6. City filtering
 	supported_cities = fetch_supported_cities()
 	city_clean = None
+	or_filters = None
 	if city is not None and str(city).strip():
 		city_input = str(city).strip()
 		city_map = {c.lower(): c for c in supported_cities}
@@ -1012,7 +1013,10 @@ def get_adda_events(
 		filters["city"] = city_clean
 	else:
 		if supported_cities:
-			filters["city"] = ["in", supported_cities]
+			or_filters = [
+				[EVENT_DOCTYPE, "city", "in", supported_cities],
+				[EVENT_DOCTYPE, "mode", "=", "Online"],
+			]
 
 	# 7. Date range handling
 	clean_start_date = None
@@ -1090,7 +1094,15 @@ def get_adda_events(
 		filters["end_date_time"] = ["<", now_datetime()]
 		order_by = "start_date_time desc"
 
-	total_count = frappe.db.count(target_doctype, filters=filters) if frappe.db.table_exists(target_doctype) else 0
+	if frappe.db.table_exists(target_doctype):
+		if or_filters:
+			total_count = len(
+				frappe.get_all(target_doctype, filters=filters, or_filters=or_filters, pluck="name")
+			)
+		else:
+			total_count = frappe.db.count(target_doctype, filters=filters)
+	else:
+		total_count = 0
 
 	card_only_flag = card_only is True or str(card_only).strip().lower() in ("1", "true", "yes")
 	query_fields = list(PUBLIC_EVENT_CARD_FIELDS if card_only_flag else PUBLIC_EVENT_FIELDS)
@@ -1104,6 +1116,7 @@ def get_adda_events(
 		events = frappe.get_all(
 			target_doctype,
 			filters=filters,
+			or_filters=or_filters,
 			fields=query_fields,
 			start=parsed_start,
 			limit=parsed_page_length,

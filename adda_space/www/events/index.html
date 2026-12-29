@@ -1594,7 +1594,7 @@
   }
 
   function getEventLocationLabel(ev) {
-    if (ev && ev.city) return ev.city;
+    if (ev && ev.city && String(ev.city).trim().toLowerCase() !== 'assam') return ev.city;
     if (ev && String(ev.mode || '').toLowerCase() === 'online') return 'Online';
     return 'Neighbourhood';
   }
@@ -3764,7 +3764,9 @@
       }
       pill.setAttribute('data-category', ev.type || 'Adda');
       pill.href = '#';
-      var pillLocation = ev.city || (String(ev.mode || '').toLowerCase() === 'online' ? 'Online' : '');
+      var pillLocation = (ev.city && String(ev.city).trim().toLowerCase() !== 'assam')
+        ? ev.city
+        : (String(ev.mode || '').toLowerCase() === 'online' ? 'Online' : '');
       pill.title = (ev.title || 'Gathering') + (pillLocation ? ' (' + pillLocation + ')' : '') + (isPending ? ' - Pending confirmation' : '');
       if (isPastEvent(ev)) {
         pill.classList.add('is-past-event');
