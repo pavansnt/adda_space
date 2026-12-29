@@ -32,6 +32,7 @@ class AddaEvent(Document):
 	def validate(self):
 		self.enforce_approval_status()
 		self.validate_dates()
+		self.validate_location()
 		self.validate_room_clash()
 		self.handle_unique_id()
 		self.reset_solve_ninja_sync_fields()
@@ -76,6 +77,11 @@ class AddaEvent(Document):
 
 		self.start_date_time = start_dt
 		self.end_date_time = end_dt
+
+	def validate_location(self):
+		mode = str(self.get("mode") or "Offline").strip().lower()
+		if mode == "offline" and not str(self.get("city") or "").strip():
+			frappe.throw(_("City is mandatory for Offline events."))
 
 	def validate_room_clash(self):
 		if self.get("approval_status") not in ("Approved", "Pending Review"):

@@ -279,7 +279,7 @@ def fetch_supported_cities() -> List[str]:
 			city_field = "city_name" if meta.has_field("city_name") else "name"
 			cities = frappe.get_all(CITY_DOCTYPE, filters=filters, pluck=city_field, order_by=f"{city_field} asc")
 			if cities:
-				cleaned = [str(c).strip() for c in cities if str(c).strip()]
+				cleaned = [str(c).strip() for c in cities if str(c).strip() and str(c).strip().lower() != "assam"]
 				if cleaned:
 					return cleaned
 
@@ -297,7 +297,7 @@ def fetch_supported_cities() -> List[str]:
 				distinct=True,
 			)
 			if cities:
-				cleaned = sorted(list(set(str(c).strip() for c in cities if str(c).strip())))
+				cleaned = sorted(list(set(str(c).strip() for c in cities if str(c).strip() and str(c).strip().lower() != "assam")))
 				if cleaned:
 					return cleaned
 
