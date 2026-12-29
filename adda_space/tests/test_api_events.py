@@ -1326,3 +1326,73 @@ class TestApiEvents(IntegrationTestCase):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)
+
+	def test_weekends_only_room_restricts_weekdays(self):
+		room_name = "Ground Floor Weekend Test Bengaluru"
+		if frappe.db.exists("Adda Room", room_name):
+			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)
+
+		frappe.get_doc({
+			"doctype": "Adda Room",
+			"room_name": room_name,
+			"city": "Bengaluru",
+			"capacity": 30,
+			"opening_time": "10:00:00",
+			"closing_time": "18:00:00",
+			"weekends_only": 1,
+			"is_active": 1,
+		}).insert(ignore_permissions=True)
+
+		frappe.set_user("Guest")
+		try:
+			rooms_res = get_adda_rooms(city="Bengaluru")
+			room_entry = next((r for r in rooms_res.get("rooms", []) if r["room_name"] == room_name), None)
+			self.assertIsNotNone(room_entry)
+			self.assertEqual(room_entry.get("weekends_only"), 1)
+
+			# Weekday (Friday 2026-11-20) -> unavailable and rejected
+			avail_weekday = get_adda_room_availability(
+				date="2026-11-20",
+				city="Bengaluru",
+				room_name=room_name,
+				start_time="10:00",
+				end_time="12:00",
+			)
+			self.assertFalse(avail_weekday.get("is_available"))
+			self.assertTrue(avail_weekday.get("is_weekend_restricted"))
+
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				create_adda_event(
+					title="Weekday Ground Floor Attempt",
+					description="Should fail on Friday",
+					start_date_time="2026-11-20 10:00:00",
+					end_date_time="2026-11-20 12:00:00",
+					city="Bengaluru",
+					room_name=room_name,
+				)
+			self.assertIn("only available on weekends", str(ctx.exception))
+
+			# Weekend (Saturday 2026-11-21) -> available and allowed
+			avail_weekend = get_adda_room_availability(
+				date="2026-11-21",
+				city="Bengaluru",
+				room_name=room_name,
+				start_time="10:00",
+				end_time="12:00",
+			)
+			self.assertTrue(avail_weekend.get("is_available"))
+			self.assertFalse(avail_weekend.get("is_weekend_restricted"))
+
+			res_ok = create_adda_event(
+				title="Weekend Ground Floor Event",
+				description="Allowed on Saturday",
+				start_date_time="2026-11-21 10:00:00",
+				end_date_time="2026-11-21 12:00:00",
+				city="Bengaluru",
+				room_name=room_name,
+			)
+			self.assertTrue(res_ok.get("success"))
+			frappe.delete_doc("Adda Event", res_ok["name"], force=True, ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)

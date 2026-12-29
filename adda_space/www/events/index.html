@@ -1357,20 +1357,20 @@
   function recapStateHtml(event) {
     if (!isPastEvent(event)) return '';
     if (event.recap) return '<span class="adda-recap-status adda-recap-status--available">Event recap available</span>';
-    return '<span class="adda-recap-status adda-recap-status--pending">Recap coming soon</span>';
+    return '';
   }
 
   function renderModalRecap(event) {
     if (!modalEventRecap) return;
     var recap = event && event.recap;
     var past = isPastEvent(event);
-    modalEventRecap.style.display = past ? 'block' : 'none';
-    if (!past) return;
-
-    if (!recap) {
-      modalRecapTitle.textContent = 'Recap coming soon';
-      modalRecapSummary.textContent = 'Details from this gathering will be shared here when they are available.';
+    var showRecap = Boolean(past && recap);
+    modalEventRecap.style.display = showRecap ? 'block' : 'none';
+    if (!showRecap) {
+      modalRecapTitle.textContent = '';
+      modalRecapSummary.textContent = '';
       modalRecapOutcomes.style.display = 'none';
+      modalRecapOutcomes.textContent = '';
       modalRecapMeta.innerHTML = '';
       modalRecapGallery.innerHTML = '';
       return;
@@ -2142,6 +2142,19 @@
     }
   }
 
+  function isWeekendDateStr(dateStr) {
+    var parts = String(dateStr || '').trim().split('-');
+    if (parts.length !== 3) return false;
+    var y = Number(parts[0]), m = Number(parts[1]), d = Number(parts[2]);
+    if (!y || !m || !d) return false;
+    var day = new Date(y, m - 1, d).getDay();
+    return day === 0 || day === 6;
+  }
+
+  function isWeekendRestrictedForRoom(room, dateStr) {
+    return Boolean(room && Number(room.weekends_only) === 1 && dateStr && !isWeekendDateStr(dateStr));
+  }
+
   function updateRoomOperatingHoursDisplay(room) {
     var hoursBox = document.getElementById('modal-room-hours-box');
     var hoursTitle = document.getElementById('modal-room-hours-title');
@@ -2161,7 +2174,8 @@
 
     hoursBox.style.display = 'block';
     if (hoursTitle) {
-      hoursTitle.textContent = (room.room_name || room.name || 'Space') + ' Hours';
+      var titleBase = (room.room_name || room.name || 'Space') + ' Hours';
+      hoursTitle.textContent = Number(room.weekends_only) === 1 ? (titleBase + ' (Weekends Only)') : titleBase;
     }
     if (tzEl) {
       tzEl.textContent = room.timezone || 'Asia/Kolkata';
@@ -2222,8 +2236,16 @@
 
     var reqOpen = startTimeVal.slice(0, 5);
     var reqClose = endTimeVal.slice(0, 5);
+    var hStep2Btn = document.getElementById('host-step-2-continue-btn');
 
-    if (timeToMinutes(reqOpen) < timeToMinutes(openT) || timeToMinutes(reqClose) > timeToMinutes(closeT) || timeToMinutes(reqClose) <= timeToMinutes(reqOpen)) {
+    if (isWeekendRestrictedForRoom(currentRoomData, modalEventDate ? modalEventDate.value : '')) {
+      var rLabel = currentRoomData.room_name || currentRoomData.name || 'This space';
+      warningText.textContent = rLabel + ' is only available on weekends (Saturday and Sunday). Please choose a Saturday or Sunday.';
+      warningBox.style.display = 'block';
+      warningBox.classList.remove('adda-avail-warning');
+      warningBox.classList.add('adda-avail-alert');
+      if (hStep2Btn) hStep2Btn.disabled = true;
+    } else if (timeToMinutes(reqOpen) < timeToMinutes(openT) || timeToMinutes(reqClose) > timeToMinutes(closeT) || timeToMinutes(reqClose) <= timeToMinutes(reqOpen)) {
       var openFmt = currentRoomData.formatted_opening_time || formatTime12hr(openT);
       var closeFmt = currentRoomData.formatted_closing_time || formatTime12hr(closeT);
       warningText.textContent = 'Event must start at or after ' + openFmt + ' and finish by ' + closeFmt + '.';
@@ -2820,6 +2842,9 @@
         var hoursText = (r.formatted_opening_time && r.formatted_closing_time) ?
           (r.formatted_opening_time + ' – ' + r.formatted_closing_time) :
           ((r.opening_time && r.closing_time) ? (formatTime12hr(r.opening_time) + ' – ' + formatTime12hr(r.closing_time)) : 'Hours unconfigured');
+        if (Number(r.weekends_only) === 1) {
+          hoursText += ' · Weekends only (Sat & Sun)';
+        }
 
         if (idx === selectedIndex) {
           card.classList.add('selected');
@@ -2845,7 +2870,8 @@
           var hStep2Btn = document.getElementById('host-step-2-continue-btn');
           if (hStep2Btn) {
             var hasHours = Boolean(r && r.opening_time && r.closing_time);
-            hStep2Btn.disabled = !hasHours;
+            var weekendBlocked = isWeekendRestrictedForRoom(r, modalEventDate ? modalEventDate.value : '');
+            hStep2Btn.disabled = !hasHours || weekendBlocked;
           }
           checkModalRoomAvailability();
         });
@@ -2862,7 +2888,8 @@
       var hStep2Btn = document.getElementById('host-step-2-continue-btn');
       if (hStep2Btn) {
         var hasHours = Boolean(activeRoom && activeRoom.opening_time && activeRoom.closing_time);
-        hStep2Btn.disabled = !hasHours;
+        var weekendBlocked = isWeekendRestrictedForRoom(activeRoom, modalEventDate ? modalEventDate.value : '');
+        hStep2Btn.disabled = !hasHours || weekendBlocked;
       }
       if (callback) callback();
     })
@@ -2890,6 +2917,14 @@
 
     var hStep2Btn = document.getElementById('host-step-2-continue-btn');
     var requestSeq = ++modalAvailabilitySeq;
+    if (isWeekendRestrictedForRoom(currentRoomData, date)) {
+      modalAvailabilityStatus = 'weekend_restricted';
+      modalAvailBanner.style.display = 'flex';
+      modalAvailBanner.className = 'adda-avail-box adda-avail-alert';
+      modalAvailMessage.innerHTML = '<strong>Unavailable on weekdays:</strong> ' + escapeHtml((currentRoomData.room_name || room || 'This space') + ' is only available on weekends (Saturday and Sunday).');
+      if (hStep2Btn) hStep2Btn.disabled = true;
+      return;
+    }
     if (!date || !room || !startTime || !endTime) {
       modalAvailabilityStatus = 'unknown';
       if (hStep2Btn) hStep2Btn.disabled = true;
@@ -2949,7 +2984,12 @@
       }
 
       modalAvailBanner.style.display = 'flex';
-      if (collision) {
+      if (payload.is_weekend_restricted) {
+        modalAvailabilityStatus = 'weekend_restricted';
+        modalAvailBanner.className = 'adda-avail-box adda-avail-alert';
+        modalAvailMessage.innerHTML = '<strong>Unavailable on weekdays:</strong> ' + escapeHtml(payload.unavailable_reason || ((room || 'This space') + ' is only available on weekends (Saturday and Sunday).'));
+        if (hStep2Btn) hStep2Btn.disabled = true;
+      } else if (collision) {
         modalAvailabilityStatus = 'collision';
         modalAvailBanner.className = 'adda-avail-box adda-avail-alert';
         var cStart = collision.start_time ? collision.start_time.slice(0, 5) : '';

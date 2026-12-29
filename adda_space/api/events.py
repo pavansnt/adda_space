@@ -58,6 +58,24 @@ DEFAULT_EVENT_IMAGE = "/assets/adda_space/images/default_event_poster.jpg"
 _MOCK_ROOM_STORE: Dict[str, Dict[str, Any]] = {}
 
 
+def _room_has_weekends_only_column() -> bool:
+	return (
+		getattr(frappe, "db", None) is not None
+		and hasattr(frappe.db, "has_column")
+		and frappe.db.has_column(ROOM_DOCTYPE, "weekends_only")
+	)
+
+
+def _validate_room_weekend_availability(room_doc: Dict[str, Any], start_dt_obj, end_dt_obj=None) -> None:
+	if not room_doc or not room_doc.get("weekends_only"):
+		return
+	r_label = room_doc.get("room_name") or room_doc.get("name") or "This space"
+	if start_dt_obj.weekday() < 5 or (end_dt_obj is not None and end_dt_obj.weekday() < 5):
+		frappe.throw(
+			_("{0} is only available on weekends (Saturday and Sunday).").format(r_label)
+		)
+
+
 def _validate_room_operating_hours(room_name: Optional[str], city: str, start_dt: str, end_dt: str) -> str:
 	"""
 	Validate proposed event start and end times against the selected Adda Room's operating hours.
@@ -87,8 +105,11 @@ def _validate_room_operating_hours(room_name: Optional[str], city: str, start_dt
 
 		opening_time = _coerce_time(room_data["opening_time"])
 		closing_time = _coerce_time(room_data["closing_time"])
-		start_time = get_datetime(start_dt).time()
-		end_time = get_datetime(end_dt).time()
+		start_dt_obj = get_datetime(start_dt)
+		end_dt_obj = get_datetime(end_dt)
+		_validate_room_weekend_availability(room_data, start_dt_obj, end_dt_obj)
+		start_time = start_dt_obj.time()
+		end_time = end_dt_obj.time()
 
 		if start_time < opening_time or end_time > closing_time:
 			frappe.throw(
@@ -103,12 +124,16 @@ def _validate_room_operating_hours(room_name: Optional[str], city: str, start_dt
 	if not frappe.db.table_exists(ROOM_DOCTYPE):
 		return resolved_room
 
+	room_fields = ["name", "room_name", "city", "is_active", "opening_time", "closing_time"]
+	if _room_has_weekends_only_column():
+		room_fields.append("weekends_only")
+
 	if not resolved_room:
 		# Check available active rooms in the city
 		active_rooms = frappe.get_all(
 			ROOM_DOCTYPE,
 			filters={"city": city, "is_active": 1},
-			fields=["name", "room_name", "opening_time", "closing_time"],
+			fields=room_fields,
 			order_by="room_name asc",
 		)
 		if not active_rooms:
@@ -119,14 +144,14 @@ def _validate_room_operating_hours(room_name: Optional[str], city: str, start_dt
 	room_doc = frappe.db.get_value(
 		ROOM_DOCTYPE,
 		resolved_room,
-		["name", "room_name", "city", "is_active", "opening_time", "closing_time"],
+		room_fields,
 		as_dict=True,
 	)
 	if not room_doc:
 		rooms = frappe.get_all(
 			ROOM_DOCTYPE,
 			filters={"room_name": resolved_room},
-			fields=["name", "room_name", "city", "is_active", "opening_time", "closing_time"],
+			fields=room_fields,
 			limit=1,
 		)
 		if rooms:
@@ -159,6 +184,8 @@ def _validate_room_operating_hours(room_name: Optional[str], city: str, start_dt
 
 	if closing_time <= opening_time:
 		frappe.throw(_("Adda Room '{0}' has invalid operating hours.").format(room_doc.get("room_name") or resolved_room))
+
+	_validate_room_weekend_availability(room_doc, start_dt_obj, end_dt_obj)
 
 	if start_time < opening_time or end_time > closing_time:
 		r_label = room_doc.get("room_name") or resolved_room
@@ -622,10 +649,14 @@ def get_adda_rooms(city: Optional[str] = None) -> Dict[str, Any]:
 		if city_value:
 			filters["city"] = city_value
 
+		room_fields = ["name", "room_name", "city", "capacity", "opening_time", "closing_time", "is_active"]
+		if meta.has_field("weekends_only") and _room_has_weekends_only_column():
+			room_fields.append("weekends_only")
+
 		rooms_raw = frappe.get_all(
 			ROOM_DOCTYPE,
 			filters=filters,
-			fields=["name", "room_name", "city", "capacity", "opening_time", "closing_time", "is_active"],
+			fields=room_fields,
 			order_by="room_name asc",
 		)
 
@@ -654,6 +685,7 @@ def get_adda_rooms(city: Optional[str] = None) -> Dict[str, Any]:
 				"formatted_opening_time": formatted_open,
 				"formatted_closing_time": formatted_close,
 				"timezone": tz,
+				"weekends_only": int(bool(r.get("weekends_only"))),
 			})
 	else:
 		rooms = []
@@ -739,8 +771,32 @@ def get_adda_room_availability(
 
 	# Collision calculation if start and end times provided
 	is_available = True
+	is_weekend_restricted = False
+	unavailable_reason = None
 	collision = None
 	pending_collision = None
+
+	if room_value and frappe.db.table_exists(ROOM_DOCTYPE) and _room_has_weekends_only_column():
+		room_doc = frappe.db.get_value(
+			ROOM_DOCTYPE,
+			room_value,
+			["name", "room_name", "weekends_only"],
+			as_dict=True,
+		)
+		if not room_doc:
+			matched_rooms = frappe.get_all(
+				ROOM_DOCTYPE,
+				filters={"room_name": room_value},
+				fields=["name", "room_name", "weekends_only"],
+				limit=1,
+			)
+			if matched_rooms:
+				room_doc = matched_rooms[0]
+		if room_doc and room_doc.get("weekends_only") and get_datetime(f"{date_key} 00:00:00").weekday() < 5:
+			is_available = False
+			is_weekend_restricted = True
+			r_label = room_doc.get("room_name") or room_value
+			unavailable_reason = _("{0} is only available on weekends (Saturday and Sunday).").format(r_label)
 
 	if start_time_val and end_time_val:
 		s_fmt = start_time_val if len(start_time_val) >= 8 else f"{start_time_val}:00"
@@ -782,6 +838,8 @@ def get_adda_room_availability(
 		"bookings": bookings,
 		"pending_bookings": pending_bookings,
 		"is_available": is_available,
+		"is_weekend_restricted": is_weekend_restricted,
+		"unavailable_reason": unavailable_reason,
 		"collision": collision,
 		"pending_collision": pending_collision,
 		"has_pending_collision": bool(pending_collision),

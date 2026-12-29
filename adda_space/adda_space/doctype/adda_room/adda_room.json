@@ -17,7 +17,8 @@
   "section_hours",
   "opening_time",
   "column_break_hours",
-  "closing_time"
+  "closing_time",
+  "weekends_only"
  ],
  "fields": [
   {
@@ -84,6 +85,14 @@
    "fieldtype": "Time",
    "in_list_view": 1,
    "label": "Closing Time"
+  },
+  {
+   "default": "0",
+   "description": "When checked, this space can only be booked on Saturdays and Sundays.",
+   "fieldname": "weekends_only",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Weekends Only"
   }
  ],
  "index_web_pages_for_search": 1,

@@ -43,17 +43,21 @@ class AddaEventRequest(Document):
 		if not getattr(frappe, "db", None) or not hasattr(frappe.db, "table_exists") or not frappe.db.table_exists("Adda Room"):
 			return
 
+		room_fields = ["name", "room_name", "city", "is_active", "opening_time", "closing_time"]
+		if frappe.db.has_column("Adda Room", "weekends_only"):
+			room_fields.append("weekends_only")
+
 		room = frappe.db.get_value(
 			"Adda Room",
 			self.room_name,
-			["name", "room_name", "city", "is_active", "opening_time", "closing_time"],
+			room_fields,
 			as_dict=True,
 		)
 		if not room:
 			rooms = frappe.get_all(
 				"Adda Room",
 				filters={"room_name": self.room_name},
-				fields=["name", "room_name", "city", "is_active", "opening_time", "closing_time"],
+				fields=room_fields,
 				limit=1,
 			)
 			if rooms:
@@ -71,15 +75,19 @@ class AddaEventRequest(Document):
 		if not room.get("opening_time") or not room.get("closing_time"):
 			frappe.throw(_("Operating hours are not configured for Adda Room '{0}'.").format(room.get("room_name") or self.room_name))
 
-		from adda_space.api.events import _coerce_time, format_time_12hr
+		from adda_space.api.events import _coerce_time, _validate_room_weekend_availability, format_time_12hr
 
-		start_time = get_datetime(self.start_date_time).time()
-		end_time = get_datetime(self.end_date_time).time()
+		start_dt_obj = get_datetime(self.start_date_time)
+		end_dt_obj = get_datetime(self.end_date_time)
+		start_time = start_dt_obj.time()
+		end_time = end_dt_obj.time()
 		opening_time = _coerce_time(room.get("opening_time"))
 		closing_time = _coerce_time(room.get("closing_time"))
 
 		if closing_time <= opening_time:
 			frappe.throw(_("Adda Room '{0}' has invalid operating hours.").format(room.get("room_name") or self.room_name))
+
+		_validate_room_weekend_availability(room, start_dt_obj, end_dt_obj)
 
 		if start_time < opening_time or end_time > closing_time:
 			r_label = room.get("room_name") or self.room_name
