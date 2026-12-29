@@ -22,13 +22,16 @@ class TestApiEvents(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 
-		# Ensure test city exists
+		# Ensure test city exists and is enabled for Adda Space booking
 		if not frappe.db.exists("Adda City", "Bengaluru"):
 			frappe.get_doc({
 				"doctype": "Adda City",
 				"city_name": "Bengaluru",
 				"is_active": 1,
+				"has_adda_space": 1,
 			}).insert(ignore_permissions=True)
+		elif frappe.db.has_column("Adda City", "has_adda_space"):
+			frappe.db.set_value("Adda City", "Bengaluru", "has_adda_space", 1, update_modified=False)
 
 		# Ensure test room exists
 		if not frappe.db.exists("Adda Room", "Main Room Bengaluru"):
@@ -103,22 +106,37 @@ class TestApiEvents(IntegrationTestCase):
 		res = get_supported_cities()
 		self.assertTrue(res.get("success"))
 		self.assertIn("Bengaluru", res.get("cities"))
-		self.assertEqual(res.get("bookable_cities"), ["Bengaluru", "Mysuru", "Jalandhar"])
+		self.assertIn("Bengaluru", res.get("bookable_cities", []))
 
 	def test_create_adda_event_rejects_non_bookable_city(self):
+		city_name = "NonBookableTestCity"
+		if not frappe.db.exists("Adda City", city_name):
+			frappe.get_doc({
+				"doctype": "Adda City",
+				"city_name": city_name,
+				"is_active": 1,
+				"has_adda_space": 0,
+			}).insert(ignore_permissions=True)
+
 		frappe.set_user("Guest")
 		try:
+			res = get_supported_cities()
+			self.assertIn(city_name, res.get("cities", []))
+			self.assertNotIn(city_name, res.get("bookable_cities", []))
+
 			with self.assertRaises(frappe.ValidationError) as ctx:
 				create_adda_event(
 					title="Non Bookable City Event",
 					description="Should be rejected",
 					start_date_time="2026-11-21 10:00:00",
 					end_date_time="2026-11-21 12:00:00",
-					city="Mumbai",
+					city=city_name,
 				)
-			self.assertIn("only available in Bengaluru, Mysuru, Jalandhar", str(ctx.exception))
+			self.assertIn("only available in", str(ctx.exception))
 		finally:
 			frappe.set_user("Administrator")
+			if frappe.db.exists("Adda City", city_name):
+				frappe.delete_doc("Adda City", city_name, force=True, ignore_permissions=True)
 
 	def test_get_adda_rooms(self):
 		res = get_adda_rooms(city="Bengaluru")

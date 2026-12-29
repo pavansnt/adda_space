@@ -307,6 +307,38 @@ def fetch_supported_cities() -> List[str]:
 			frappe.local.message_log = frappe.local.message_log[:initial_msg_len]
 
 
+def fetch_bookable_cities() -> List[str]:
+	"""
+	Retrieve active Adda City records that have `has_adda_space` checked.
+	Falls back to BOOKABLE_ADDA_CITIES if the column has not been migrated yet.
+	"""
+	if _is_mock_db():
+		return list(BOOKABLE_ADDA_CITIES)
+
+	try:
+		if (
+			getattr(frappe, "db", None)
+			and hasattr(frappe.db, "table_exists")
+			and frappe.db.table_exists(CITY_DOCTYPE)
+			and frappe.db.exists("DocType", CITY_DOCTYPE)
+		):
+			meta = frappe.get_meta(CITY_DOCTYPE)
+			if not (meta.has_field("has_adda_space") and frappe.db.has_column(CITY_DOCTYPE, "has_adda_space")):
+				return list(BOOKABLE_ADDA_CITIES)
+
+			filters: Dict[str, Any] = {"has_adda_space": 1}
+			if meta.has_field("is_active"):
+				filters["is_active"] = 1
+
+			city_field = "city_name" if meta.has_field("city_name") else "name"
+			cities = frappe.get_all(CITY_DOCTYPE, filters=filters, pluck=city_field, order_by=f"{city_field} asc")
+			return [str(c).strip() for c in cities if str(c).strip()]
+	except Exception:
+		pass
+
+	return list(BOOKABLE_ADDA_CITIES)
+
+
 def _normalize_date_str(date_input: Optional[str]) -> Optional[str]:
 	"""Normalize date string to YYYY-MM-DD from various formats (YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY)."""
 	if not date_input:
@@ -487,10 +519,11 @@ def _get_published_event_recaps(event_names: List[str], include_gallery: bool = 
 def get_supported_cities() -> Dict[str, Any]:
 	"""Return the dynamic list of supported cities for calendar filtering and bookable Adda Space cities."""
 	cities = fetch_supported_cities()
+	bookable_cities = fetch_bookable_cities()
 	return {
 		"success": True,
 		"cities": cities,
-		"bookable_cities": list(BOOKABLE_ADDA_CITIES),
+		"bookable_cities": bookable_cities,
 	}
 
 
@@ -1271,11 +1304,14 @@ def create_adda_event(**kwargs) -> Dict[str, Any]:
 	end_dt = str(mandatory["end_date_time"]).strip()
 	room_name = str(data.get("room_name") or "").strip()
 	city_name = str(mandatory["city"]).strip()
-	bookable_map = {c.lower(): c for c in BOOKABLE_ADDA_CITIES}
+	bookable_cities = fetch_bookable_cities()
+	bookable_map = {c.lower(): c for c in bookable_cities}
 	if city_name.lower() not in bookable_map:
-		frappe.throw(
-			_("Adda Space bookings are currently only available in {0}.").format(", ".join(BOOKABLE_ADDA_CITIES))
-		)
+		if bookable_cities:
+			frappe.throw(
+				_("Adda Space bookings are currently only available in {0}.").format(", ".join(bookable_cities))
+			)
+		frappe.throw(_("No cities are currently enabled for Adda Space bookings."))
 	city_name = bookable_map[city_name.lower()]
 	resolved_room = _validate_room_operating_hours(room_name, city_name, start_dt, end_dt)
 	if not room_name and resolved_room:

@@ -9,3 +9,4 @@ adda_space.patches.v1_0.setup_room_coordinator
 adda_space.patches.v1_0.setup_adda_space_contributors
 adda_space.patches.v1_0.update_contributor_logo_assets
 adda_space.patches.v1_0.set_ground_floor_weekends_only
+adda_space.patches.v1_0.set_cities_has_adda_space
