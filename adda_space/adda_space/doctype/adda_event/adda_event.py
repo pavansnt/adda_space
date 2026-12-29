@@ -81,6 +81,12 @@ class AddaEvent(Document):
 		if self.get("approval_status") not in ("Approved", "Pending Review"):
 			return
 
+		if str(self.get("mode") or "").strip().lower() == "online" and not str(self.room_name or "").strip():
+			return
+
+		if not str(self.city or "").strip() and not str(self.room_name or "").strip():
+			return
+
 		start = get_datetime(self.start_date_time).replace(microsecond=0)
 		end = get_datetime(self.end_date_time).replace(microsecond=0)
 
