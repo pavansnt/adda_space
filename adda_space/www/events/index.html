@@ -520,10 +520,10 @@
     <!-- Coordinator Section matching Solve Ninja -->
     <div class="adda-coordinator-section" id="adda-coordinator-section">
       <div class="adda-coord-header" id="adda-coord-header">
-        <h3 class="adda-coord-title">Host your event at Adda</h3>
+        <h3 class="adda-coord-title">Host at Adda Space</h3>
         <button type="button" class="adda-coord-toggle-btn" id="adda-coord-toggle-btn" aria-expanded="true" aria-label="Toggle coordinator details">&minus;</button>
       </div>
-      <p class="adda-coord-subtitle" id="adda-coord-subtitle">Use Adda space &mdash; talk to a coordinator</p>
+      <p class="adda-coord-subtitle" id="adda-coord-subtitle">Use Adda Space &mdash; talk to a coordinator</p>
       <div class="adda-coord-grid" id="adda-coord-grid">
         <div class="adda-coord-loading" id="adda-coord-grid-loading" style="padding: 1rem; color: #6B7280; font-size: 0.875rem;">
           Loading coordinators...
@@ -4315,8 +4315,8 @@
   function loadCoordinatorSection(cities) {
     if (!coordGrid) return;
     var subEl = document.getElementById('adda-coord-subtitle');
-    if (subEl && cities && cities.length) {
-      subEl.textContent = 'Use Adda space in ' + cities.join(' or ') + ' \u2014 talk to a coordinator';
+    if (subEl) {
+      subEl.textContent = 'Use Adda Space \u2014 talk to a coordinator';
     }
 
     coordGrid.innerHTML = '';
