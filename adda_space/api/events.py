@@ -53,6 +53,7 @@ COORDINATOR_DOCTYPE = "City Coordinator"
 ROOM_DOCTYPE = "Adda Room"
 REGISTRATION_DOCTYPE = "Adda Event Registration"
 DEFAULT_EVENT_IMAGE = "/assets/adda_space/images/default_event_poster.jpg"
+BOOKABLE_ADDA_CITIES = ("Bengaluru", "Mysuru", "Jalandhar")
 
 
 _MOCK_ROOM_STORE: Dict[str, Dict[str, Any]] = {}
@@ -484,11 +485,12 @@ def _get_published_event_recaps(event_names: List[str], include_gallery: bool = 
 
 @frappe.whitelist(allow_guest=True)
 def get_supported_cities() -> Dict[str, Any]:
-	"""Return the dynamic list of supported cities for Adda Space events from Adda City."""
+	"""Return the dynamic list of supported cities for calendar filtering and bookable Adda Space cities."""
 	cities = fetch_supported_cities()
 	return {
 		"success": True,
 		"cities": cities,
+		"bookable_cities": list(BOOKABLE_ADDA_CITIES),
 	}
 
 
@@ -1269,6 +1271,12 @@ def create_adda_event(**kwargs) -> Dict[str, Any]:
 	end_dt = str(mandatory["end_date_time"]).strip()
 	room_name = str(data.get("room_name") or "").strip()
 	city_name = str(mandatory["city"]).strip()
+	bookable_map = {c.lower(): c for c in BOOKABLE_ADDA_CITIES}
+	if city_name.lower() not in bookable_map:
+		frappe.throw(
+			_("Adda Space bookings are currently only available in {0}.").format(", ".join(BOOKABLE_ADDA_CITIES))
+		)
+	city_name = bookable_map[city_name.lower()]
 	resolved_room = _validate_room_operating_hours(room_name, city_name, start_dt, end_dt)
 	if not room_name and resolved_room:
 		room_name = resolved_room

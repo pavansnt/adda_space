@@ -4457,11 +4457,12 @@
   fetch('/api/method/adda_space.api.events.get_supported_cities')
     .then(function(res) { return res.json(); })
     .then(function(data) {
-      var cities = (data && data.message && Array.isArray(data.message.cities)) ? data.message.cities : ['Bengaluru', 'Mysuru'];
+      var cities = (data && data.message && Array.isArray(data.message.cities)) ? data.message.cities : ['Bengaluru', 'Mysuru', 'Jalandhar'];
+      var bookableCities = (data && data.message && Array.isArray(data.message.bookable_cities) && data.message.bookable_cities.length) ? data.message.bookable_cities : ['Bengaluru', 'Mysuru', 'Jalandhar'];
       if (cities.length > 0) renderCityFilterButtons(cities);
       loadCoordinatorSection(cities);
 
-      // Populate the Host Modal City Select without inheriting the calendar filter.
+      // Populate the Host Modal City Select with only bookable Adda Space cities, without inheriting the calendar filter.
       if (modalCitySelect) {
         modalCitySelect.innerHTML = '';
         var placeholder = document.createElement('option');
@@ -4470,7 +4471,7 @@
         placeholder.disabled = true;
         placeholder.selected = true;
         modalCitySelect.appendChild(placeholder);
-        cities.forEach(function(c) {
+        bookableCities.forEach(function(c) {
           var opt = document.createElement('option');
           opt.value = c;
           opt.textContent = c;
@@ -4501,7 +4502,7 @@
     })
     .catch(function() {
       if (modalCitySelect && !modalCitySelect.options.length) {
-        modalCitySelect.innerHTML = '<option value="" selected disabled>Select a city</option><option value="Bengaluru">Bengaluru</option><option value="Mysuru">Mysuru</option>';
+        modalCitySelect.innerHTML = '<option value="" selected disabled>Select a city</option><option value="Bengaluru">Bengaluru</option><option value="Mysuru">Mysuru</option><option value="Jalandhar">Jalandhar</option>';
         modalCitySelect.value = '';
       }
     });

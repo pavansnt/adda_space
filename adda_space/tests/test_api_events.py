@@ -103,6 +103,22 @@ class TestApiEvents(IntegrationTestCase):
 		res = get_supported_cities()
 		self.assertTrue(res.get("success"))
 		self.assertIn("Bengaluru", res.get("cities"))
+		self.assertEqual(res.get("bookable_cities"), ["Bengaluru", "Mysuru", "Jalandhar"])
+
+	def test_create_adda_event_rejects_non_bookable_city(self):
+		frappe.set_user("Guest")
+		try:
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				create_adda_event(
+					title="Non Bookable City Event",
+					description="Should be rejected",
+					start_date_time="2026-11-21 10:00:00",
+					end_date_time="2026-11-21 12:00:00",
+					city="Mumbai",
+				)
+			self.assertIn("only available in Bengaluru, Mysuru, Jalandhar", str(ctx.exception))
+		finally:
+			frappe.set_user("Administrator")
 
 	def test_get_adda_rooms(self):
 		res = get_adda_rooms(city="Bengaluru")
