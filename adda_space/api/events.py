@@ -76,41 +76,77 @@ def _room_has_address_column() -> bool:
 	)
 
 
-def _get_room_addresses(room_names: List[str]) -> Dict[str, str]:
-	"""Return a mapping of room name/id to its configured Address."""
-	cleaned = [str(r).strip() for r in room_names if r and str(r).strip()]
-	if not cleaned:
-		return {}
+def _get_room_addresses(
+	room_names: Optional[List[str]] = None,
+	cities: Optional[List[str]] = None,
+) -> tuple[Dict[str, str], Dict[str, str]]:
+	"""Return (room_address_map, city_active_room_address_map) from Adda Room."""
 	if _is_mock_db() or not frappe.db.table_exists(ROOM_DOCTYPE) or not _room_has_address_column():
-		return {}
+		return {}, {}
 
-	unique_rooms = list(dict.fromkeys(cleaned))
-	rows = frappe.get_all(
-		ROOM_DOCTYPE,
-		filters={"name": ["in", unique_rooms]},
-		fields=["name", "room_name", "address"],
-	)
-	if len(rows) < len(unique_rooms):
-		found_names = {r.get("name") for r in rows} | {r.get("room_name") for r in rows}
-		missing = [r for r in unique_rooms if r not in found_names]
-		if missing:
-			extra = frappe.get_all(
-				ROOM_DOCTYPE,
-				filters={"room_name": ["in", missing]},
-				fields=["name", "room_name", "address"],
-			)
-			rows.extend(extra)
+	room_map: Dict[str, str] = {}
+	city_map: Dict[str, str] = {}
 
-	address_map: Dict[str, str] = {}
-	for row in rows:
-		addr = str(row.get("address") or "").strip()
-		if not addr:
-			continue
-		if row.get("name"):
-			address_map[str(row["name"]).strip()] = addr
-		if row.get("room_name"):
-			address_map[str(row["room_name"]).strip()] = addr
-	return address_map
+	cleaned_rooms = [str(r).strip() for r in (room_names or []) if r and str(r).strip()]
+	if cleaned_rooms:
+		unique_rooms = list(dict.fromkeys(cleaned_rooms))
+		rows = frappe.get_all(
+			ROOM_DOCTYPE,
+			filters={"name": ["in", unique_rooms]},
+			fields=["name", "room_name", "address"],
+		)
+		if len(rows) < len(unique_rooms):
+			found_names = {r.get("name") for r in rows} | {r.get("room_name") for r in rows}
+			missing = [r for r in unique_rooms if r not in found_names]
+			if missing:
+				extra = frappe.get_all(
+					ROOM_DOCTYPE,
+					filters={"room_name": ["in", missing]},
+					fields=["name", "room_name", "address"],
+				)
+				rows.extend(extra)
+
+		for row in rows:
+			addr = str(row.get("address") or "").strip()
+			if not addr:
+				continue
+			if row.get("name"):
+				room_map[str(row["name"]).strip()] = addr
+			if row.get("room_name"):
+				room_map[str(row["room_name"]).strip()] = addr
+
+	cleaned_cities = [str(c).strip() for c in (cities or []) if c and str(c).strip()]
+	if cleaned_cities:
+		unique_cities = list(dict.fromkeys(cleaned_cities))
+		city_rows = frappe.get_all(
+			ROOM_DOCTYPE,
+			filters={"city": ["in", unique_cities], "is_active": 1},
+			fields=["city", "address", "room_name"],
+			order_by="room_name asc",
+		)
+		for row in city_rows:
+			c_name = str(row.get("city") or "").strip()
+			addr = str(row.get("address") or "").strip()
+			if c_name and addr and c_name not in city_map:
+				city_map[c_name] = addr
+
+	return room_map, city_map
+
+
+def _resolve_event_room_address(
+	event: Dict[str, Any],
+	room_map: Dict[str, str],
+	city_map: Dict[str, str],
+) -> Optional[str]:
+	if str(event.get("mode") or "").strip().lower() == "online":
+		return None
+	r_name = str(event.get("room_name") or "").strip()
+	if r_name:
+		return room_map.get(r_name) or None
+	c_name = str(event.get("city") or "").strip()
+	if c_name:
+		return city_map.get(c_name) or None
+	return None
 
 
 def _validate_room_weekend_availability(room_doc: Dict[str, Any], start_dt_obj, end_dt_obj=None) -> None:
@@ -1176,12 +1212,14 @@ def get_adda_events(
 	recaps_by_event = _get_published_event_recaps(
 		[ev.get("name") for ev in events if ev.get("name")], include_gallery=include_gallery_flag
 	)
-	room_addresses = _get_room_addresses([ev.get("room_name") for ev in events if ev.get("room_name")])
+	room_map, city_map = _get_room_addresses(
+		[ev.get("room_name") for ev in events if ev.get("room_name")],
+		[ev.get("city") for ev in events if ev.get("city") and not ev.get("room_name")],
+	)
 	formatted_events = []
 	for event in events:
 		event["recap"] = recaps_by_event.get(event.get("name"))
-		r_name = str(event.get("room_name") or "").strip()
-		event["room_address"] = room_addresses.get(r_name) if r_name else None
+		event["room_address"] = _resolve_event_room_address(event, room_map, city_map)
 		formatted = _format_event_payload(event)
 		if time_scope_clean == "upcoming" and not (clean_start_date or clean_end_date):
 			if formatted.get("is_past"):
@@ -1279,8 +1317,11 @@ def get_adda_event_detail(event_id: str) -> Dict[str, Any]:
 		}
 
 	event["recap"] = _get_published_event_recaps([event.get("name")]).get(event.get("name"))
-	r_name = str(event.get("room_name") or "").strip()
-	event["room_address"] = _get_room_addresses([r_name]).get(r_name) if r_name else None
+	room_map, city_map = _get_room_addresses(
+		[event.get("room_name")] if event.get("room_name") else [],
+		[event.get("city")] if event.get("city") and not event.get("room_name") else [],
+	)
+	event["room_address"] = _resolve_event_room_address(event, room_map, city_map)
 	return {
 		"success": True,
 		"event": _format_event_payload(event),

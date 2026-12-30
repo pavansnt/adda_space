@@ -1601,14 +1601,22 @@
 
   function getEventVenueLabel(ev) {
     if (!ev) return '';
-    var roomName = ev.room_name ? String(ev.room_name).trim() : '';
     var roomAddress = ev.room_address ? String(ev.room_address).trim() : '';
-    var venueDetails = ev.venue_details ? String(ev.venue_details).trim() : '';
-
-    if (roomName) {
-      return roomAddress || roomName;
+    if (roomAddress) {
+      return roomAddress;
     }
-    return venueDetails || getEventLocationLabel(ev);
+
+    var roomName = ev.room_name ? String(ev.room_name).trim() : '';
+    if (roomName) {
+      return roomName;
+    }
+
+    var cityLabel = getEventLocationLabel(ev);
+    var venueDetails = ev.venue_details ? String(ev.venue_details).trim() : '';
+    if (venueDetails && cityLabel && venueDetails.toLowerCase() !== cityLabel.toLowerCase()) {
+      return cityLabel + ' • ' + venueDetails;
+    }
+    return venueDetails || cityLabel;
   }
 
   function openDayEventsPopup(dateKey) {

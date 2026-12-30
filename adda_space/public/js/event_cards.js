@@ -96,10 +96,10 @@
     var descHtml = isMeaningful(plainDesc) ? '<p class="adda-card-desc">' + escapeHtml(plainDesc) + '</p>' : '';
     var safeMode = isMeaningful(event.mode) ? escapeHtml(String(event.mode).trim()) : '';
     var venueDetails = '';
-    if (isMeaningful(event.room_name)) {
-      venueDetails = isMeaningful(event.room_address)
-        ? escapeHtml(String(event.room_address).trim())
-        : escapeHtml(String(event.room_name).trim());
+    if (isMeaningful(event.room_address)) {
+      venueDetails = escapeHtml(String(event.room_address).trim());
+    } else if (isMeaningful(event.room_name)) {
+      venueDetails = escapeHtml(String(event.room_name).trim());
     } else if (isMeaningful(event.venue_details)) {
       venueDetails = escapeHtml(String(event.venue_details).trim());
     }
