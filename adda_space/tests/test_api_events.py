@@ -1728,6 +1728,54 @@ class TestUploadEventPoster(IntegrationTestCase):
 			frappe.set_user("Administrator")
 			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)
 
+	def test_room_address_exposed_in_events_and_rooms(self):
+		room_name = "Address Test Room Bengaluru"
+		room_address = "2nd Floor, Adda Space, Indiranagar, Bengaluru"
+		if frappe.db.exists("Adda Room", room_name):
+			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)
+
+		frappe.get_doc({
+			"doctype": "Adda Room",
+			"room_name": room_name,
+			"city": "Bengaluru",
+			"address": room_address,
+			"opening_time": "09:00:00",
+			"closing_time": "21:00:00",
+			"is_active": 1,
+		}).insert(ignore_permissions=True)
+
+		event_doc = frappe.get_doc({
+			"doctype": "Adda Event",
+			"title": "Room Address Event",
+			"description": "Event inside room with address",
+			"type": "Adda",
+			"approval_status": "Approved",
+			"city": "Bengaluru",
+			"room_name": room_name,
+			"venue_details": "Legacy Venue Details",
+			"start_date_time": add_to_date(now_datetime(), days=5, as_string=True),
+			"end_date_time": add_to_date(now_datetime(), days=5, hours=2, as_string=True),
+		}).insert(ignore_permissions=True)
+
+		try:
+			rooms_res = get_adda_rooms(city="Bengaluru")
+			room_entry = next((r for r in rooms_res.get("rooms", []) if r["room_name"] == room_name), None)
+			self.assertIsNotNone(room_entry)
+			self.assertEqual(room_entry.get("address"), room_address)
+
+			list_res = get_adda_events(time_scope="upcoming", event_type="all", city="Bengaluru", page_length=100)
+			ev_entry = next((e for e in list_res.get("events", []) if e["name"] == event_doc.name), None)
+			self.assertIsNotNone(ev_entry)
+			self.assertEqual(ev_entry.get("room_address"), room_address)
+
+			detail_res = get_adda_event_detail(event_doc.name)
+			self.assertTrue(detail_res.get("success"))
+			self.assertEqual(detail_res["event"].get("room_address"), room_address)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.delete_doc("Adda Event", event_doc.name, force=True, ignore_permissions=True)
+			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)
+
 
 class TestUploadEventPoster(IntegrationTestCase):
 	def setUp(self):

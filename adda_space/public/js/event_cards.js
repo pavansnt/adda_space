@@ -95,7 +95,14 @@
     var plainDesc = stripHtml(event.description || '');
     var descHtml = isMeaningful(plainDesc) ? '<p class="adda-card-desc">' + escapeHtml(plainDesc) + '</p>' : '';
     var safeMode = isMeaningful(event.mode) ? escapeHtml(String(event.mode).trim()) : '';
-    var venueDetails = isMeaningful(event.venue_details) ? escapeHtml(String(event.venue_details).trim()) : '';
+    var venueDetails = '';
+    if (isMeaningful(event.room_name)) {
+      venueDetails = isMeaningful(event.room_address)
+        ? escapeHtml(String(event.room_address).trim())
+        : escapeHtml(String(event.room_name).trim());
+    } else if (isMeaningful(event.venue_details)) {
+      venueDetails = escapeHtml(String(event.venue_details).trim());
+    }
     var footerText = [safeMode, venueDetails].filter(Boolean).join(' &bull; ');
     var action = actionLabel || 'Details';
 

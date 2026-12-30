@@ -37,6 +37,7 @@ PUBLIC_EVENT_CARD_FIELDS = [
 	"end_date_time",
 	"city",
 	"venue_details",
+	"room_name",
 	"mode",
 	"cover_image",
 	"image",
@@ -65,6 +66,51 @@ def _room_has_weekends_only_column() -> bool:
 		and hasattr(frappe.db, "has_column")
 		and frappe.db.has_column(ROOM_DOCTYPE, "weekends_only")
 	)
+
+
+def _room_has_address_column() -> bool:
+	return (
+		getattr(frappe, "db", None) is not None
+		and hasattr(frappe.db, "has_column")
+		and frappe.db.has_column(ROOM_DOCTYPE, "address")
+	)
+
+
+def _get_room_addresses(room_names: List[str]) -> Dict[str, str]:
+	"""Return a mapping of room name/id to its configured Address."""
+	cleaned = [str(r).strip() for r in room_names if r and str(r).strip()]
+	if not cleaned:
+		return {}
+	if _is_mock_db() or not frappe.db.table_exists(ROOM_DOCTYPE) or not _room_has_address_column():
+		return {}
+
+	unique_rooms = list(dict.fromkeys(cleaned))
+	rows = frappe.get_all(
+		ROOM_DOCTYPE,
+		filters={"name": ["in", unique_rooms]},
+		fields=["name", "room_name", "address"],
+	)
+	if len(rows) < len(unique_rooms):
+		found_names = {r.get("name") for r in rows} | {r.get("room_name") for r in rows}
+		missing = [r for r in unique_rooms if r not in found_names]
+		if missing:
+			extra = frappe.get_all(
+				ROOM_DOCTYPE,
+				filters={"room_name": ["in", missing]},
+				fields=["name", "room_name", "address"],
+			)
+			rows.extend(extra)
+
+	address_map: Dict[str, str] = {}
+	for row in rows:
+		addr = str(row.get("address") or "").strip()
+		if not addr:
+			continue
+		if row.get("name"):
+			address_map[str(row["name"]).strip()] = addr
+		if row.get("room_name"):
+			address_map[str(row["room_name"]).strip()] = addr
+	return address_map
 
 
 def _validate_room_weekend_availability(room_doc: Dict[str, Any], start_dt_obj, end_dt_obj=None) -> None:
@@ -687,6 +733,8 @@ def get_adda_rooms(city: Optional[str] = None) -> Dict[str, Any]:
 		room_fields = ["name", "room_name", "city", "capacity", "opening_time", "closing_time", "is_active"]
 		if meta.has_field("weekends_only") and _room_has_weekends_only_column():
 			room_fields.append("weekends_only")
+		if meta.has_field("address") and _room_has_address_column():
+			room_fields.append("address")
 
 		rooms_raw = frappe.get_all(
 			ROOM_DOCTYPE,
@@ -713,6 +761,7 @@ def get_adda_rooms(city: Optional[str] = None) -> Dict[str, Any]:
 				"name": r.name,
 				"room_name": r.room_name or r.name,
 				"city": r.city,
+				"address": str(r.get("address") or "").strip() or None,
 				"capacity": r.capacity,
 				"is_active": r.is_active,
 				"opening_time": opening_time,
@@ -1127,9 +1176,12 @@ def get_adda_events(
 	recaps_by_event = _get_published_event_recaps(
 		[ev.get("name") for ev in events if ev.get("name")], include_gallery=include_gallery_flag
 	)
+	room_addresses = _get_room_addresses([ev.get("room_name") for ev in events if ev.get("room_name")])
 	formatted_events = []
 	for event in events:
 		event["recap"] = recaps_by_event.get(event.get("name"))
+		r_name = str(event.get("room_name") or "").strip()
+		event["room_address"] = room_addresses.get(r_name) if r_name else None
 		formatted = _format_event_payload(event)
 		if time_scope_clean == "upcoming" and not (clean_start_date or clean_end_date):
 			if formatted.get("is_past"):
@@ -1227,6 +1279,8 @@ def get_adda_event_detail(event_id: str) -> Dict[str, Any]:
 		}
 
 	event["recap"] = _get_published_event_recaps([event.get("name")]).get(event.get("name"))
+	r_name = str(event.get("room_name") or "").strip()
+	event["room_address"] = _get_room_addresses([r_name]).get(r_name) if r_name else None
 	return {
 		"success": True,
 		"event": _format_event_payload(event),

@@ -1599,6 +1599,18 @@
     return 'Neighbourhood';
   }
 
+  function getEventVenueLabel(ev) {
+    if (!ev) return '';
+    var roomName = ev.room_name ? String(ev.room_name).trim() : '';
+    var roomAddress = ev.room_address ? String(ev.room_address).trim() : '';
+    var venueDetails = ev.venue_details ? String(ev.venue_details).trim() : '';
+
+    if (roomName) {
+      return roomAddress || roomName;
+    }
+    return venueDetails || getEventLocationLabel(ev);
+  }
+
   function openDayEventsPopup(dateKey) {
     if (!dayEventsBackdrop || !dayEventsList) return;
     var dayEvents = calEventsByDate[dateKey] || [];
@@ -1713,11 +1725,7 @@
       modalEventTime.innerHTML = formatShortDateTimeRange(ev);
     }
 
-    var venueParts = [];
-    if (ev.room_name) venueParts.push(ev.room_name);
-    if (ev.venue_details) venueParts.push(ev.venue_details);
-    if (ev.city && venueParts.length === 0) venueParts.push(ev.city);
-    var venueText = venueParts.join(' • ');
+    var venueText = getEventVenueLabel(ev);
     if (modalEventVenue) {
       modalEventVenue.textContent = venueText;
       var venueRow = document.getElementById('modal-event-venue-row');
@@ -1876,12 +1884,8 @@
     if (modalRegEventTime) {
       modalRegEventTime.innerHTML = formatShortDateTimeRange(ev);
     }
-    var venueParts = [];
-    if (ev.room_name) venueParts.push(ev.room_name);
-    if (ev.venue_details) venueParts.push(ev.venue_details);
-    if (ev.city && venueParts.length === 0) venueParts.push(ev.city);
     if (modalRegEventVenue) {
-      modalRegEventVenue.textContent = venueParts.join(' • ') || getEventLocationLabel(ev);
+      modalRegEventVenue.textContent = getEventVenueLabel(ev) || getEventLocationLabel(ev);
     }
 
     if (isPastEvent(ev)) {
@@ -3910,9 +3914,7 @@
         dayEvents.forEach(function(ev) {
           var safeTitle = escapeHtml(ev.title || 'Untitled Gathering');
           var timeStr = formatEventTimeRange(ev);
-          var roomText = ev.room_name ? ' &bull; ' + escapeHtml(ev.room_name) : '';
-          var venueText = ev.venue_details ? ' &bull; ' + escapeHtml(ev.venue_details) : '';
-          var cityText = escapeHtml(getEventLocationLabel(ev));
+          var locationText = escapeHtml(getEventVenueLabel(ev));
           var isPending = isPendingEvent(ev);
           var catClass = isPending ? 'cat-pending-event' : getCategoryClass(ev.type);
 
@@ -3928,7 +3930,7 @@
             '<h4 style="font-size: 1rem; margin-bottom: 0.5rem; color: var(--adda-navy);">' + (isPending ? (safeTitle + ' · Pending') : safeTitle) + '</h4>',
             '  ' + recapStateHtml(ev),
             '<div style="font-size: 0.8125rem; color: var(--adda-text-muted); margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">',
-            '  <span>' + cityText + roomText + venueText + '</span>',
+            '  <span>' + locationText + '</span>',
             '</div>'
           ].join('\n');
 
