@@ -1586,6 +1586,71 @@ def register_adda_event(event=None, solve_event=None, mobile=None, full_name=Non
 	}
 
 
+MAX_POSTER_UPLOAD_BYTES = 5 * 1024 * 1024
+ALLOWED_POSTER_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _is_valid_poster_magic_bytes(ext: str, content: bytes) -> bool:
+	"""Verify that uploaded file bytes match the declared image extension."""
+	if ext == ".png":
+		return content.startswith(b"\x89PNG\r\n\x1a\n")
+	if ext in (".jpg", ".jpeg"):
+		return content.startswith(b"\xff\xd8\xff")
+	if ext == ".webp":
+		return len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP"
+	return False
+
+
+@frappe.whitelist(allow_guest=True)
+def upload_event_poster() -> Dict[str, Any]:
+	"""
+	Guest-safe event poster upload endpoint for gathering proposals.
+	Validates image extension, size (max 5MB), and file signature before saving as a public File.
+	"""
+	req = getattr(getattr(frappe, "local", None), "request", None) or getattr(frappe, "request", None)
+	files = getattr(req, "files", None) if req is not None else None
+	uploaded_file = files.get("file") if files else None
+	if not uploaded_file:
+		frappe.throw(_("No poster file was provided. Please select an image and try again."))
+
+	raw_filename = os.path.basename(getattr(uploaded_file, "filename", "") or "")
+	stem, ext = os.path.splitext(raw_filename)
+	ext = ext.lower()
+	if ext not in ALLOWED_POSTER_EXTENSIONS:
+		frappe.throw(
+			_("Unsupported poster image format '{0}'. Allowed formats are: PNG, JPG, JPEG, WEBP.").format(ext or "unknown")
+		)
+
+	stream = getattr(uploaded_file, "stream", None)
+	if stream is not None and hasattr(stream, "seek"):
+		stream.seek(0)
+	content = uploaded_file.read()
+	if not content:
+		frappe.throw(_("Uploaded poster file is empty."))
+
+	if len(content) > MAX_POSTER_UPLOAD_BYTES:
+		frappe.throw(_("Poster image size cannot exceed 5MB."))
+
+	if not _is_valid_poster_magic_bytes(ext, content):
+		frappe.throw(_("The uploaded file does not appear to be a valid {0} image.").format(ext.lstrip(".").upper()))
+
+	safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_") or "event_poster"
+	safe_filename = f"{safe_stem[:60]}{ext}"
+
+	file_doc = frappe.get_doc({
+		"doctype": "File",
+		"file_name": safe_filename,
+		"is_private": 0,
+		"folder": "Home",
+		"content": content,
+	}).insert(ignore_permissions=True)
+
+	return {
+		"file_url": file_doc.file_url,
+		"name": file_doc.name,
+	}
+
+
 @frappe.whitelist()
 def get_backend_health() -> Dict[str, Any]:
 	"""

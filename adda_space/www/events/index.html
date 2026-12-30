@@ -3482,10 +3482,8 @@
 
       var formData = new FormData();
       formData.append('file', file);
-      formData.append('is_private', '0');
-      formData.append('folder', 'Home');
 
-      fetch('/api/method/upload_file', {
+      fetch('/api/method/adda_space.api.events.upload_event_poster', {
         method: 'POST',
         headers: {
           'X-Requested-With': 'XMLHttpRequest',

@@ -14,6 +14,7 @@ from adda_space.api.events import (
 	_is_event_past,
 	create_adda_event,
 	register_adda_event,
+	upload_event_poster,
 	get_backend_health,
 )
 
@@ -1267,6 +1268,80 @@ class TestApiEvents(IntegrationTestCase):
 			frappe.set_user("Administrator")
 			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)
 
+
+class TestUploadEventPoster(IntegrationTestCase):
+	def setUp(self):
+		self.created_files = []
+		self._orig_request = getattr(frappe.local, "request", None)
+
+	def tearDown(self):
+		frappe.local.request = self._orig_request
+		frappe.set_user("Administrator")
+		for file_name in self.created_files:
+			if frappe.db.exists("File", file_name):
+				frappe.delete_doc("File", file_name, force=True, ignore_permissions=True)
+
+	def _set_mock_upload(self, filename, content_bytes):
+		import io
+		from types import SimpleNamespace
+
+		stream = io.BytesIO(content_bytes)
+		uploaded = SimpleNamespace(filename=filename, stream=stream, read=stream.read)
+		frappe.local.request = SimpleNamespace(files={"file": uploaded})
+
+	def test_guest_can_upload_valid_png_poster(self):
+		frappe.set_user("Guest")
+		png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+		self._set_mock_upload("my poster (1).png", png_bytes)
+
+		res = upload_event_poster()
+		self.assertTrue(res.get("file_url"))
+		self.assertTrue(res.get("name"))
+		self.created_files.append(res["name"])
+
+		file_doc = frappe.get_doc("File", res["name"])
+		self.assertEqual(file_doc.is_private, 0)
+		self.assertTrue(file_doc.file_url.startswith("/files/"))
+
+	def test_guest_can_upload_valid_jpg_and_webp(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("poster.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+		jpg_res = upload_event_poster()
+		self.assertTrue(jpg_res.get("file_url"))
+		self.created_files.append(jpg_res["name"])
+
+		self._set_mock_upload("poster.webp", b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 16)
+		webp_res = upload_event_poster()
+		self.assertTrue(webp_res.get("file_url"))
+		self.created_files.append(webp_res["name"])
+
+	def test_rejects_missing_file(self):
+		from types import SimpleNamespace
+
+		frappe.set_user("Guest")
+		frappe.local.request = SimpleNamespace(files={})
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_disallowed_extension(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("payload.svg", b"<svg></svg>")
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_spoofed_magic_bytes(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("evil.png", b"<script>alert(1)</script>")
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_oversized_file(self):
+		frappe.set_user("Guest")
+		too_large = b"\x89PNG\r\n\x1a\n" + (b"\x00" * (5 * 1024 * 1024))
+		self._set_mock_upload("huge.png", too_large)
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
 	def test_room_missing_operating_hours_blocks_event_creation(self):
 		room_name = "No Hours Room Bengaluru"
 		if frappe.db.exists("Adda Room", room_name):
@@ -1296,6 +1371,80 @@ class TestApiEvents(IntegrationTestCase):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)
+
+
+class TestUploadEventPoster(IntegrationTestCase):
+	def setUp(self):
+		self.created_files = []
+		self._orig_request = getattr(frappe.local, "request", None)
+
+	def tearDown(self):
+		frappe.local.request = self._orig_request
+		frappe.set_user("Administrator")
+		for file_name in self.created_files:
+			if frappe.db.exists("File", file_name):
+				frappe.delete_doc("File", file_name, force=True, ignore_permissions=True)
+
+	def _set_mock_upload(self, filename, content_bytes):
+		import io
+		from types import SimpleNamespace
+
+		stream = io.BytesIO(content_bytes)
+		uploaded = SimpleNamespace(filename=filename, stream=stream, read=stream.read)
+		frappe.local.request = SimpleNamespace(files={"file": uploaded})
+
+	def test_guest_can_upload_valid_png_poster(self):
+		frappe.set_user("Guest")
+		png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+		self._set_mock_upload("my poster (1).png", png_bytes)
+
+		res = upload_event_poster()
+		self.assertTrue(res.get("file_url"))
+		self.assertTrue(res.get("name"))
+		self.created_files.append(res["name"])
+
+		file_doc = frappe.get_doc("File", res["name"])
+		self.assertEqual(file_doc.is_private, 0)
+		self.assertTrue(file_doc.file_url.startswith("/files/"))
+
+	def test_guest_can_upload_valid_jpg_and_webp(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("poster.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+		jpg_res = upload_event_poster()
+		self.assertTrue(jpg_res.get("file_url"))
+		self.created_files.append(jpg_res["name"])
+
+		self._set_mock_upload("poster.webp", b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 16)
+		webp_res = upload_event_poster()
+		self.assertTrue(webp_res.get("file_url"))
+		self.created_files.append(webp_res["name"])
+
+	def test_rejects_missing_file(self):
+		from types import SimpleNamespace
+
+		frappe.set_user("Guest")
+		frappe.local.request = SimpleNamespace(files={})
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_disallowed_extension(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("payload.svg", b"<svg></svg>")
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_spoofed_magic_bytes(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("evil.png", b"<script>alert(1)</script>")
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_oversized_file(self):
+		frappe.set_user("Guest")
+		too_large = b"\x89PNG\r\n\x1a\n" + (b"\x00" * (5 * 1024 * 1024))
+		self._set_mock_upload("huge.png", too_large)
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
 
 	def test_inactive_room_blocks_event_creation(self):
 		room_name = "Inactive Test Room Bengaluru"
@@ -1327,6 +1476,80 @@ class TestApiEvents(IntegrationTestCase):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)
+
+
+class TestUploadEventPoster(IntegrationTestCase):
+	def setUp(self):
+		self.created_files = []
+		self._orig_request = getattr(frappe.local, "request", None)
+
+	def tearDown(self):
+		frappe.local.request = self._orig_request
+		frappe.set_user("Administrator")
+		for file_name in self.created_files:
+			if frappe.db.exists("File", file_name):
+				frappe.delete_doc("File", file_name, force=True, ignore_permissions=True)
+
+	def _set_mock_upload(self, filename, content_bytes):
+		import io
+		from types import SimpleNamespace
+
+		stream = io.BytesIO(content_bytes)
+		uploaded = SimpleNamespace(filename=filename, stream=stream, read=stream.read)
+		frappe.local.request = SimpleNamespace(files={"file": uploaded})
+
+	def test_guest_can_upload_valid_png_poster(self):
+		frappe.set_user("Guest")
+		png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+		self._set_mock_upload("my poster (1).png", png_bytes)
+
+		res = upload_event_poster()
+		self.assertTrue(res.get("file_url"))
+		self.assertTrue(res.get("name"))
+		self.created_files.append(res["name"])
+
+		file_doc = frappe.get_doc("File", res["name"])
+		self.assertEqual(file_doc.is_private, 0)
+		self.assertTrue(file_doc.file_url.startswith("/files/"))
+
+	def test_guest_can_upload_valid_jpg_and_webp(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("poster.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+		jpg_res = upload_event_poster()
+		self.assertTrue(jpg_res.get("file_url"))
+		self.created_files.append(jpg_res["name"])
+
+		self._set_mock_upload("poster.webp", b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 16)
+		webp_res = upload_event_poster()
+		self.assertTrue(webp_res.get("file_url"))
+		self.created_files.append(webp_res["name"])
+
+	def test_rejects_missing_file(self):
+		from types import SimpleNamespace
+
+		frappe.set_user("Guest")
+		frappe.local.request = SimpleNamespace(files={})
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_disallowed_extension(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("payload.svg", b"<svg></svg>")
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_spoofed_magic_bytes(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("evil.png", b"<script>alert(1)</script>")
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_oversized_file(self):
+		frappe.set_user("Guest")
+		too_large = b"\x89PNG\r\n\x1a\n" + (b"\x00" * (5 * 1024 * 1024))
+		self._set_mock_upload("huge.png", too_large)
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
 
 	def test_backend_enforces_authoritative_room_hours_ignoring_client_tampering(self):
 		room_name = "Authoritative Room Bengaluru"
@@ -1360,6 +1583,80 @@ class TestApiEvents(IntegrationTestCase):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)
+
+
+class TestUploadEventPoster(IntegrationTestCase):
+	def setUp(self):
+		self.created_files = []
+		self._orig_request = getattr(frappe.local, "request", None)
+
+	def tearDown(self):
+		frappe.local.request = self._orig_request
+		frappe.set_user("Administrator")
+		for file_name in self.created_files:
+			if frappe.db.exists("File", file_name):
+				frappe.delete_doc("File", file_name, force=True, ignore_permissions=True)
+
+	def _set_mock_upload(self, filename, content_bytes):
+		import io
+		from types import SimpleNamespace
+
+		stream = io.BytesIO(content_bytes)
+		uploaded = SimpleNamespace(filename=filename, stream=stream, read=stream.read)
+		frappe.local.request = SimpleNamespace(files={"file": uploaded})
+
+	def test_guest_can_upload_valid_png_poster(self):
+		frappe.set_user("Guest")
+		png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+		self._set_mock_upload("my poster (1).png", png_bytes)
+
+		res = upload_event_poster()
+		self.assertTrue(res.get("file_url"))
+		self.assertTrue(res.get("name"))
+		self.created_files.append(res["name"])
+
+		file_doc = frappe.get_doc("File", res["name"])
+		self.assertEqual(file_doc.is_private, 0)
+		self.assertTrue(file_doc.file_url.startswith("/files/"))
+
+	def test_guest_can_upload_valid_jpg_and_webp(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("poster.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+		jpg_res = upload_event_poster()
+		self.assertTrue(jpg_res.get("file_url"))
+		self.created_files.append(jpg_res["name"])
+
+		self._set_mock_upload("poster.webp", b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 16)
+		webp_res = upload_event_poster()
+		self.assertTrue(webp_res.get("file_url"))
+		self.created_files.append(webp_res["name"])
+
+	def test_rejects_missing_file(self):
+		from types import SimpleNamespace
+
+		frappe.set_user("Guest")
+		frappe.local.request = SimpleNamespace(files={})
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_disallowed_extension(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("payload.svg", b"<svg></svg>")
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_spoofed_magic_bytes(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("evil.png", b"<script>alert(1)</script>")
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_oversized_file(self):
+		frappe.set_user("Guest")
+		too_large = b"\x89PNG\r\n\x1a\n" + (b"\x00" * (5 * 1024 * 1024))
+		self._set_mock_upload("huge.png", too_large)
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
 
 	def test_weekends_only_room_restricts_weekdays(self):
 		room_name = "Ground Floor Weekend Test Bengaluru"
@@ -1430,3 +1727,77 @@ class TestApiEvents(IntegrationTestCase):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.delete_doc("Adda Room", room_name, force=True, ignore_permissions=True)
+
+
+class TestUploadEventPoster(IntegrationTestCase):
+	def setUp(self):
+		self.created_files = []
+		self._orig_request = getattr(frappe.local, "request", None)
+
+	def tearDown(self):
+		frappe.local.request = self._orig_request
+		frappe.set_user("Administrator")
+		for file_name in self.created_files:
+			if frappe.db.exists("File", file_name):
+				frappe.delete_doc("File", file_name, force=True, ignore_permissions=True)
+
+	def _set_mock_upload(self, filename, content_bytes):
+		import io
+		from types import SimpleNamespace
+
+		stream = io.BytesIO(content_bytes)
+		uploaded = SimpleNamespace(filename=filename, stream=stream, read=stream.read)
+		frappe.local.request = SimpleNamespace(files={"file": uploaded})
+
+	def test_guest_can_upload_valid_png_poster(self):
+		frappe.set_user("Guest")
+		png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+		self._set_mock_upload("my poster (1).png", png_bytes)
+
+		res = upload_event_poster()
+		self.assertTrue(res.get("file_url"))
+		self.assertTrue(res.get("name"))
+		self.created_files.append(res["name"])
+
+		file_doc = frappe.get_doc("File", res["name"])
+		self.assertEqual(file_doc.is_private, 0)
+		self.assertTrue(file_doc.file_url.startswith("/files/"))
+
+	def test_guest_can_upload_valid_jpg_and_webp(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("poster.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+		jpg_res = upload_event_poster()
+		self.assertTrue(jpg_res.get("file_url"))
+		self.created_files.append(jpg_res["name"])
+
+		self._set_mock_upload("poster.webp", b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 16)
+		webp_res = upload_event_poster()
+		self.assertTrue(webp_res.get("file_url"))
+		self.created_files.append(webp_res["name"])
+
+	def test_rejects_missing_file(self):
+		from types import SimpleNamespace
+
+		frappe.set_user("Guest")
+		frappe.local.request = SimpleNamespace(files={})
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_disallowed_extension(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("payload.svg", b"<svg></svg>")
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_spoofed_magic_bytes(self):
+		frappe.set_user("Guest")
+		self._set_mock_upload("evil.png", b"<script>alert(1)</script>")
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
+
+	def test_rejects_oversized_file(self):
+		frappe.set_user("Guest")
+		too_large = b"\x89PNG\r\n\x1a\n" + (b"\x00" * (5 * 1024 * 1024))
+		self._set_mock_upload("huge.png", too_large)
+		with self.assertRaises(frappe.ValidationError):
+			upload_event_poster()
